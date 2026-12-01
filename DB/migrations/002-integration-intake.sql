@@ -58,5 +58,5 @@ FOR EACH ROW EXECUTE FUNCTION reject_ticket_mutation();
 CREATE TRIGGER reservation_details_no_truncate BEFORE TRUNCATE ON reservation_details
 FOR EACH STATEMENT EXECUTE FUNCTION reject_ticket_mutation();
 
-REVOKE ALL ON TABLE payment_confirmations, reservation_details FROM PUBLIC, ticket_engine_app;
-GRANT SELECT, INSERT ON TABLE payment_confirmations, reservation_details TO ticket_engine_app;
+REVOKE ALL ON TABLE payment_confirmations, reservation_details FROM PUBLIC, :"app_role";
+GRANT SELECT, INSERT ON TABLE payment_confirmations, reservation_details TO :"app_role";

@@ -35,8 +35,9 @@ FOR EACH ROW EXECUTE FUNCTION reject_ticket_mutation();
 CREATE TRIGGER tickets_no_truncate BEFORE TRUNCATE ON tickets
 FOR EACH STATEMENT EXECUTE FUNCTION reject_ticket_mutation();
 
-REVOKE ALL ON TABLE tickets FROM PUBLIC, ticket_engine_app;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC, ticket_engine_app;
-GRANT USAGE ON SCHEMA public TO ticket_engine_app;
-GRANT SELECT, INSERT ON TABLE tickets TO ticket_engine_app;
-REVOKE ALL ON FUNCTION reject_ticket_mutation() FROM PUBLIC, ticket_engine_app;
+-- migrate.sh define app_role y el search_path (local: ticket_engine_app en public;
+-- Neon: m4_app en tickets). Los permisos del esquema los gestiona migrate.sh en local
+-- y el administrador de la base en Neon.
+REVOKE ALL ON TABLE tickets FROM PUBLIC, :"app_role";
+GRANT SELECT, INSERT ON TABLE tickets TO :"app_role";
+REVOKE ALL ON FUNCTION reject_ticket_mutation() FROM PUBLIC, :"app_role";

@@ -5,10 +5,16 @@ spring:
     import: "configtree:/run/secrets/"
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://db:5432/ticket_engine}
-    username: ticket_engine_app
+    # En Neon: m4_app (o usuario y contraseña dentro de SPRING_DATASOURCE_URL, como en la guía).
+    username: ${SPRING_DATASOURCE_USERNAME:ticket_engine_app}
     hikari:
-      maximum-pool-size: 5
+      # Neon limita m4_app a 5 conexiones simultáneas: el pool no pasa de 3.
+      maximum-pool-size: ${TICKET_DB_POOL_SIZE:3}
+      minimum-idle: 1
+      # Holgura para el arranque en frío de Neon (2-5 s extra tras inactividad).
       connection-timeout: 10000
+      # Las consultas no califican el esquema: local usa public, Neon usa tickets.
+      schema: ${TICKET_DB_SCHEMA:public}
 server:
   port: 8080
   shutdown: graceful

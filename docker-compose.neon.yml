@@ -1,0 +1,42 @@
+# Override para usar la base compartida en Neon en vez del PostgreSQL local.
+# Uso: .\run.ps1 -Neon
+# o: docker compose -f docker-compose.yml -f docker-compose.neon.yml up -d --wait migrate app web
+# Las cadenas se leen de .env (ver .env.example); nunca se versionan.
+
+services:
+  migrate:
+    depends_on: !reset {}
+    environment: !override
+      # Rol m4_owner (DDL). Acepta jdbc:postgresql://...&user=...&password=... o postgresql://...
+      MIGRATIONS_DATABASE_URL: ${FLYWAY_URL:?Define FLYWAY_URL en .env con la cadena de m4_owner}
+      MIGRATION_SCHEMA: ${TICKET_DB_SCHEMA:-tickets}
+      APP_DB_ROLE: ${TICKET_DB_APP_ROLE:-m4_app}
+      PGCONNECT_TIMEOUT: "15"
+    secrets: !reset []
+    networks: !override [neon-egress]
+
+  app:
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # Rol m4_app (DML). La contraseña va dentro de la URL, como en la guía.
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Define SPRING_DATASOURCE_URL en .env con la cadena de m4_app}
+      SPRING_DATASOURCE_USERNAME: ${TICKET_DB_APP_ROLE:-m4_app}
+      TICKET_DB_SCHEMA: ${TICKET_DB_SCHEMA:-tickets}
+    secrets: !override
+      - source: admin_token
+        target: ticket.admin-token
+      - source: payment_hmac_secret
+        target: ticket.webhook-secret
+      - source: reservation_hmac_secret
+        target: ticket.reservation-webhook-secret
+      - source: wallet_token
+        target: ticket.wallet-token
+    networks: !override
+      neon-egress: {}
+      integration:
+        aliases: [ticket-engine-api, ticket-engine]
+
+networks:
+  neon-egress: {}
