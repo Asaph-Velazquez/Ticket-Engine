@@ -98,7 +98,14 @@ El runner `/migration/migrate.sh` lee `DB/migrations/*.sql` en orden lexicográf
 mantiene la tabla `schema_migrations` y calcula SHA-256 de cada archivo. El chequeo
 de versión/checksum y su aplicación se ejecutan en la misma transacción protegida
 por un lock advisory. Una migración ya aplicada con otro checksum detiene el arranque:
-los cambios posteriores deben agregarse en un nuevo archivo versionado.
+los cambios posteriores deben agregarse en un nuevo archivo versionado. La única
+excepción son las sumas previas de `001` y `002`, anteriores a parametrizar rol y
+esquema: el runner las reconoce y actualiza para no obligar a borrar volúmenes.
+
+Las migraciones usan la variable psql `app_role` y el runner fija `search_path`. En
+local valen `ticket_engine_app` y `public`; con `MIGRATIONS_DATABASE_URL` (modo Neon)
+el runner no crea roles ni toca permisos de la base, usa `MIGRATION_SCHEMA=tickets`,
+`APP_DB_ROLE=m4_app` y guarda `schema_migrations` dentro de `tickets`.
 
 El servicio arranca después de que la migración termine correctamente. `tickets`
 solo concede `SELECT` e `INSERT` a la aplicación. No hay permisos de UPDATE,

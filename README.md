@@ -86,6 +86,25 @@ capturas y el HTML exportado en `artifacts/qa`, excluido de Git y del build back
 Después de ejecutar esas pruebas, el ejemplo listo para abrir está en
 [`artifacts/qa/boleto-demo.html`](artifacts/qa/boleto-demo.html).
 
+### Base compartida en Neon
+
+El módulo 4 tiene en la base `boletera` de Neon el esquema `tickets` y dos roles:
+`m4_owner` (DDL, solo para migraciones) y `m4_app` (SELECT/INSERT, el que usa el
+servicio). Las cadenas se reciben por privado y nunca se versionan.
+
+```powershell
+Copy-Item .env.example .env   # pegar las cadenas de m4_owner y m4_app en .env
+.\run.ps1 -Neon               # migra con m4_owner y arranca la app con m4_app
+.\run.ps1 -Neon -Down
+```
+
+`-Neon` aplica [`docker-compose.neon.yml`](docker-compose.neon.yml): no levanta el
+PostgreSQL local, el migrador trabaja solo dentro de `tickets` (sin crear roles ni
+tocar permisos de la base) y concede DML a `m4_app`. El migrador rechaza cadenas
+con `-pooler` o sin `sslmode=require`. El pool de Hikari queda en 3 conexiones
+(Neon permite 5 a `m4_app`) y el timeout de conexión en 10 s para el arranque en
+frío. Las pruebas siguen usando la base aislada de Docker, nunca Neon.
+
 ## API del emisor
 
 | Método y ruta | Acceso | Uso |
