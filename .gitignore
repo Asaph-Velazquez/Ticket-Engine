@@ -15,3 +15,10 @@ artifacts/
 frontend/coverage/
 frontend/test-results/
 frontend/playwright-report/
+
+# Integración general (modulos/)
+modulos/m3-pagos/Modulo3/vendor/
+modulos/**/data/ledger_store.json
+modulos/**/database/*.sqlite
+modulos/**/.env
+__pycache__/

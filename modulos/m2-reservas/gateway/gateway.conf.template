@@ -1,0 +1,215 @@
+# =================================================================================================
+# Gateway del Sistema Seguro de Boletos: SPA + enrutamiento por prefijo a M1–M6 (CONTRATOS §0).
+# Plantilla renderizada al arrancar por entrypoint.sh. envsubst SOLO sustituye NGINX_RESOLVER,
+# REAL_IP_DIRECTIVES y las seis *_URL; las variables de nginx ($host, $uri, …) quedan intactas.
+# =================================================================================================
+
+# --- DNS -----------------------------------------------------------------------------------------
+# El nameserver se toma de /etc/resolv.conf al arrancar (127.0.0.11 en compose; el DNS del entorno
+# en Azure Container Apps). Como proxy_pass usa variables, nginx resuelve en cada petición con caché
+# de 10 s: arranca aunque un servicio todavía no exista y sigue los cambios de IP de las réplicas.
+resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+resolver_timeout 5s;
+
+# --- IP real del cliente ------------------------------------------------------------------------
+# Solo se acepta X-Forwarded-For que llega desde proxies internos (ingress de Azure / red Docker).
+# real_ip_recursive toma la última IP no confiable de la cadena (la que agregó nuestro ingress).
+${REAL_IP_DIRECTIVES}
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
+# Esquema original: Azure termina TLS en su ingress y envía X-Forwarded-Proto: https.
+map $http_x_forwarded_proto $fwd_proto {
+    default $scheme;
+    https   https;
+    http    http;
+}
+
+# Origen del WebSocket propio para connect-src de la CSP (ws:// en local, wss:// en Azure).
+map $fwd_proto $ws_origin {
+    https   "wss://$host";
+    default "ws://$http_host";
+}
+
+# Trucos de ruta: ".", "/", "\" o NUL codificados, o segmentos "." / ".." en la ruta (no en la query).
+# nginx normaliza la URI para elegir location, pero con variables en proxy_pass reenvía la URI tal
+# como llegó; así se garantiza que lo que el gateway clasificó como público es lo que ve el backend.
+map $request_uri $ruta_sospechosa {
+    default                     0;
+    "~*^[^?]*%(2e|2f|5c|00)"    1;
+    "~^[^?]*/\.\.?(/|\?|$)"     1;
+}
+
+# Límite por IP en /api/auth/ (complementa el bloqueo por cuenta de M1, RF-02).
+limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/s;
+limit_req_status 429;
+limit_req_log_level warn;
+
+server {
+    listen 8080 default_server;
+    server_name _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    # Detrás del ingress de Azure (TLS en 443 → nginx en 8080) un redirect absoluto apuntaría a
+    # http://…:8080; con redirects relativos el navegador conserva https y el host público.
+    absolute_redirect off;
+
+    # La API solo recibe JSON pequeño (CSR, JWS, órdenes cifradas, webhooks): 1 MiB sobra.
+    client_max_body_size        1m;
+    client_body_buffer_size     64k;
+    large_client_header_buffers 4 16k;
+    client_header_timeout       15s;
+    client_body_timeout         15s;
+
+    # gzip solo aplica a estáticos; las locations de la API lo apagan (snippets/proxy-common.conf).
+    gzip            on;
+    gzip_vary       on;
+    gzip_min_length 1024;
+    gzip_comp_level 5;
+    gzip_types      text/css text/plain text/javascript application/javascript application/json
+                    application/manifest+json image/svg+xml;
+
+    include snippets/security-headers.conf;
+
+    # Llave que prueba a cada servicio que la petición pasó por aquí (boletos_common.app.GatewayGuard).
+    # snippets/proxy-common.conf la pone en X-Gateway-Key y así reemplaza cualquiera que mande el cliente.
+    set $gateway_key "${GATEWAY_SHARED_KEY}";
+
+    # Errores generados por nginx (servicio caído o aún sin resolver) → JSON en vez de HTML.
+    error_page 502 503 504 = @servicio_no_disponible;
+
+    if ($ruta_sospechosa) {
+        return 400;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"ok","modulo":"gateway"}';
+    }
+
+    # Rutas internas (/internal/...): solo tráfico servicio a servicio. NUNCA por el gateway.
+    location ^~ /internal {
+        default_type application/json;
+        return 404 '{"detail":"No encontrado"}';
+    }
+
+    # ---------------------------------------------------------------- M1 · identity
+    location ^~ /api/auth/ {
+        limit_req zone=auth burst=20 nodelay;
+        set $upstream "${IDENTITY_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ~ ^/api/(users|devices|security-log)(/|$) {
+        set $upstream "${IDENTITY_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ^~ /.well-known/ {
+        set $upstream "${IDENTITY_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ^~ /pki/ {
+        set $upstream "${IDENTITY_URL}";
+        include snippets/proxy-api.conf;
+    }
+
+    # ---------------------------------------------------------------- M2 · catalog
+    location ~ ^/api/eventos(/|$) {
+        set $upstream "${CATALOG_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ^~ /api/asientos/ {
+        set $upstream "${CATALOG_URL}";
+        include snippets/proxy-api.conf;
+    }
+    # WebSocket del mapa de asientos (RF-47).
+    location ^~ /ws/eventos/ {
+        set $upstream "${CATALOG_URL}";
+        include snippets/proxy-common.conf;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering    off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    # ---------------------------------------------------------------- M3 · payments
+    location ^~ /api/pagos/ {
+        set $upstream "${PAYMENTS_URL}";
+        include snippets/proxy-api.conf;
+    }
+
+    # ---------------------------------------------------------------- M4 · issuance
+    location ^~ /api/emision/ {
+        set $upstream "${ISSUANCE_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ^~ /api/boletos/ {
+        set $upstream "${ISSUANCE_URL}";
+        include snippets/proxy-api.conf;
+    }
+
+    # ---------------------------------------------------------------- M5 · wallet
+    location ^~ /api/wallet/ {
+        set $upstream "${WALLET_URL}";
+        include snippets/proxy-api.conf;
+    }
+
+    # ---------------------------------------------------------------- M6 · access
+    location ^~ /api/acceso/ {
+        set $upstream "${ACCESS_URL}";
+        include snippets/proxy-api.conf;
+    }
+    location ^~ /api/auditoria/ {
+        set $upstream "${ACCESS_URL}";
+        include snippets/proxy-api.conf;
+    }
+    # Aforo: incluye el stream SSE cada 2 s (RF-40). Sin búfer para que cada evento salga al instante.
+    location ^~ /api/aforo/ {
+        set $upstream "${ACCESS_URL}";
+        include snippets/proxy-common.conf;
+        proxy_set_header Connection "";
+        proxy_buffering    off;
+        proxy_cache        off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 60s;
+    }
+
+    # Cualquier otra ruta de API o WebSocket: 404 JSON (no se sirve el SPA).
+    location /api/ {
+        default_type application/json;
+        return 404 '{"detail":"Ruta no encontrada"}';
+    }
+    location /ws/ {
+        default_type application/json;
+        return 404 '{"detail":"Ruta no encontrada"}';
+    }
+
+    location @servicio_no_disponible {
+        default_type application/json;
+        return 503 '{"detail":"Servicio temporalmente no disponible, intenta de nuevo"}';
+    }
+
+    # ---------------------------------------------------------------- SPA (frontend/dist)
+    # Vite genera nombres con hash en /assets/: se pueden cachear para siempre.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include snippets/security-headers.conf;
+    }
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        include snippets/security-headers.conf;
+    }
+    # Rutas del cliente (/wallet, /staff, …) → index.html.
+    location / {
+        try_files $uri /index.html;
+    }
+}

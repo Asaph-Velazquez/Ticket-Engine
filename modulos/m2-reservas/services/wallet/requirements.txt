@@ -1,0 +1,1 @@
+# M5 no necesita dependencias además de boletos_common (fastapi, sqlalchemy, psycopg, httpx, cryptography, PyJWT).

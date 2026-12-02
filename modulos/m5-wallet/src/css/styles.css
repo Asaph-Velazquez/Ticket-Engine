@@ -1,0 +1,597 @@
+/*
+CONTENIDO PREVISTO:
+- Estilos generales y tipografia.
+- Tarjetas de boletos y detalles de eventos.
+- Area visual del QR y contador de tiempo.
+- Estados visuales de carga, error y boleto disponible.
+- Animaciones de interfaz.
+*/
+
+@font-face {
+  font-family: 'Manrope';
+  src: url('../fonts/manrope.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: #0b0f19;
+  color: #f8fafc;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 10px;
+}
+
+/* Envolvente tipo Smartphone */
+.app-container {
+  width: 100%;
+  max-width: 380px;
+  height: 100%;
+  max-height: 720px;
+  background: #1e293b;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7);
+  border: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  background: #0284c7;
+  padding: 20px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
+}
+
+.view-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+/* PANTALLA 1: LOGIN */
+#view-login {
+  text-align: center;
+  padding-top: 30px;
+}
+
+/* Iconos SVG (Lucide): toman el color del texto que los rodea */
+.icon {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+  vertical-align: -0.125em;
+}
+
+.login-icon {
+  font-size: 3.5rem;
+  margin-bottom: 12px;
+  color: #38bdf8;
+  line-height: 1;
+}
+
+#view-login h2 {
+  font-size: 1.15rem;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  margin-bottom: 24px;
+}
+
+.form-group {
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.form-group label {
+  display: block;
+  font-size: 0.8rem;
+  color: #94a3b8;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.form-group input {
+  width: 100%;
+  padding: 14px;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #fff;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.form-group input:focus {
+  border-color: #38bdf8;
+}
+
+/* BOTONES */
+.btn-primary {
+  width: 100%;
+  background: #0284c7;
+  color: white;
+  border: none;
+  padding: 14px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}
+
+.btn-primary:hover {
+  background: #0369a1;
+}
+
+.btn-ticket {
+  padding: 9px;
+  font-size: 0.85rem;
+  background: transparent;
+  color: #38bdf8;
+  border: 1.5px solid #38bdf8;
+}
+
+.btn-ticket:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.btn-back {
+  background: transparent;
+  border: 1px solid #475569;
+  color: #94a3b8;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  float: left;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+
+.btn-back:hover {
+  background: #334155;
+  color: #fff;
+}
+
+.clear-fix {
+  clear: both;
+}
+
+/* PANTALLA 2: MIS BOLETOS */
+.section-title {
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* Tarjeta con forma de boleto: franja superior, datos, línea de corte y talón */
+.ticket-item {
+  background: #334155;
+  border-radius: 8px;
+  margin-bottom: 15px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.ticket-head {
+  background: rgba(56, 189, 248, 0.15);
+  border-radius: 8px 8px 0 0;
+  padding: 14px 16px 12px;
+}
+
+.ticket-item h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #38bdf8;
+  margin-bottom: 4px;
+}
+
+/* Etiqueta en gris pequeña y valor en blanco para dar jerarquía */
+.ticket-item p {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ticket-item p strong {
+  color: #f8fafc;
+  font-weight: 500;
+  font-size: 0.82rem;
+  margin-left: -2px;
+}
+
+.ticket-item p .icon {
+  color: #94a3b8;
+}
+
+.ticket-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  padding: 14px 16px;
+}
+
+.ticket-body .span-2 {
+  grid-column: 1 / -1;
+}
+
+/* Línea punteada con muescas semicirculares a los lados */
+.ticket-cut {
+  position: relative;
+  margin: 0 14px;
+  border-top: 2px dashed #1e293b;
+}
+
+.ticket-cut::before,
+.ticket-cut::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1e293b;
+}
+
+.ticket-cut::before { left: -23px; }
+.ticket-cut::after { right: -23px; }
+
+.ticket-stub {
+  padding: 12px 16px 16px;
+}
+
+/* Pantalla de detalle: el mismo boleto, con el QR en el talón */
+.ticket-pass {
+  background: #334155;
+  border-radius: 8px;
+  margin-top: 14px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.ticket-pass .ticket-head {
+  padding-bottom: 14px;
+}
+
+.ticket-pass .ticket-stub {
+  padding-top: 16px;
+}
+
+.ticket-pass .qr-card {
+  margin-top: 0;
+}
+
+/* PANTALLA 3: DETALLE Y QR */
+#view-detail {
+  text-align: center;
+}
+
+.badge {
+  background: rgba(6, 78, 59, 0.8);
+  color: #34d399;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid #059669;
+  display: inline-block;
+  margin-bottom: 10px;
+}
+
+.ticket-title {
+  margin-top: 6px;
+  font-size: 1.05rem;
+}
+
+.ticket-info {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  margin-bottom: 5px;
+}
+
+/* Contenedor del QR con animación visual anticaptura */
+.qr-card {
+  background: white;
+  padding: 16px;
+  border-radius: 10px;
+  display: inline-block;
+  margin: 12px 0;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+}
+
+.qr-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(to bottom, transparent, rgba(56, 189, 248, 0.35), transparent);
+  animation: scanAnimation 2.5s infinite linear;
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* QRCode.js oculta la <img> y la vuelve a mostrar cada vez que se regenera el código,
+   lo que hace parpadear el recuadro. Se muestra siempre el <canvas>, que se redibuja
+   en el mismo lugar sin ocultarse. */
+#qrcode canvas { display: block !important; }
+#qrcode img { display: none !important; }
+
+/* Se anima con transform en lugar de top para que la mueva la GPU sin trabarse */
+@keyframes scanAnimation {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100%); }
+}
+
+.timer-container {
+  margin-top: 8px;
+  background: rgba(15, 23, 42, 0.4);
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.timer-container p {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+#timer-sec {
+  color: #38bdf8;
+}
+
+.progress-bar {
+  background: #334155;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.progress-fill {
+  background: #38bdf8;
+  height: 100%;
+  width: 100%;
+  /* qr-dinamico.js la escala en cada cuadro; sin transición para que no se atrase */
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* =====================================================================
+   TEMA ESTILO iOS (modo oscuro)
+   Colores y botones tomados del módulo Taquilla para que ambos coincidan.
+   Para probar el modo claro basta con cambiar los valores de :root:
+     --bg #f5f5f7, --cell #ffffff, --fill #e8e8ed, --text #1d1d1f,
+     --text-2 #6e6e73, --hairline #d2d2d7, --accent #0071e3,
+     --accent-hover #0077ed, --accent-soft rgba(0,113,227,.1),
+     --ok #248a3d, --ok-soft rgba(36,138,61,.1),
+     --glass rgba(255,255,255,.72), --shadow 0 1px 3px rgba(0,0,0,.06)
+   Para volver al diseño anterior basta con borrar este bloque.
+   ===================================================================== */
+:root {
+  --bg: #000000;
+  --cell: #1c1c1e;
+  --fill: #2c2c2e;
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --hairline: #38383a;
+  --accent: #2997ff;
+  --accent-hover: #47a6ff;
+  --accent-soft: rgba(41, 151, 255, 0.16);
+  --ok: #30d158;
+  --ok-soft: rgba(48, 209, 88, 0.14);
+  --glass: rgba(22, 22, 23, 0.72);
+  --shadow: none;
+}
+
+* { letter-spacing: -0.01em; }
+
+body { background: var(--bg); color: var(--text); }
+
+.app-container {
+  background: var(--bg);
+  border-color: var(--hairline);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
+}
+
+header {
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--text);
+  border-bottom: 1px solid var(--hairline);
+  box-shadow: none;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.section-title,
+.subtitle,
+.form-group label,
+.ticket-info { color: var(--text-2); }
+
+.section-title { letter-spacing: 0.04em; }
+
+/* Login */
+.form-group input {
+  background: var(--cell);
+  border-color: var(--hairline);
+  color: var(--text);
+  border-radius: 12px;
+}
+.form-group input:focus { border-color: var(--accent); }
+.login-icon { color: var(--accent); }
+
+.form-error {
+  color: #ff453a;
+  font-size: 0.8rem;
+  text-align: left;
+  margin: -4px 0 14px;
+}
+
+.aviso-simulado {
+  background: rgba(255, 159, 10, 0.14);
+  color: #ff9f0a;
+  font-size: 0.75rem;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Barra de sesión en "Mis boletos" */
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.session-bar .btn-back { float: none; }
+
+/* Botones tipo píldora: principal sólido y "tinted" */
+.btn-primary {
+  background: var(--accent);
+  border-radius: 980px;
+  font-weight: 500;
+}
+.btn-primary:hover { background: var(--accent-hover); }
+
+.btn-ticket {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: none;
+}
+.btn-ticket:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+.btn-back {
+  border-color: var(--hairline);
+  color: var(--text-2);
+  border-radius: 980px;
+}
+.btn-back:hover { background: var(--fill); color: var(--text); }
+
+/* Boletos */
+.ticket-item,
+.ticket-pass {
+  background: var(--cell);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.ticket-head {
+  background: var(--accent-soft);
+  border-radius: 12px 12px 0 0;
+}
+.ticket-item h3 { color: var(--text); letter-spacing: -0.02em; }
+.ticket-item p,
+.ticket-item p .icon { color: var(--text-2); }
+.ticket-item p strong { color: var(--text); }
+.ticket-cut { border-top-color: var(--hairline); }
+.ticket-cut::before,
+.ticket-cut::after { background: var(--bg); }
+
+/* Detalle y QR */
+.badge {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border: none;
+  border-radius: 980px;
+}
+.ticket-title { color: var(--text); letter-spacing: -0.02em; }
+.qr-card { box-shadow: none; border: 1px solid var(--hairline); }
+
+/* Escaneo más visible: brillo difuminado con una línea nítida en el centro */
+.qr-card::before {
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(41, 151, 255, 0.12) 30%,
+    rgba(41, 151, 255, 0.45) 47%,
+    rgba(41, 151, 255, 1) 50%,
+    rgba(41, 151, 255, 0.45) 53%,
+    rgba(41, 151, 255, 0.12) 70%,
+    transparent 100%
+  );
+}
+.timer-container { background: var(--bg); }
+.timer-container p { color: var(--text-2); }
+#timer-sec { color: var(--accent); }
+.progress-bar { background: var(--fill); }
+.progress-fill { background: var(--accent); }
+
+/* =====================================================================
+   ESTADOS DE CARGA, ERROR Y VERIFICACIÓN (conectados en app.js)
+   Vienen de la rama demo-falsificacion; los colores se adaptaron a las
+   variables del tema iOS de la rama front.
+   ===================================================================== */
+[hidden] {
+  display: none !important;
+}
+
+.status-msg {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  margin: 10px 0;
+}
+
+.status-msg.error {
+  color: #ff453a;
+}
+
+.badge-pending {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge-error {
+  background: rgba(255, 69, 58, 0.14);
+  color: #ff453a;
+}
+
+/* Boleto que no se pudo descifrar: el diseño nuevo no tiene borde izquierdo,
+   así que se marca la franja superior en rojo */
+.ticket-item.damaged .ticket-head {
+  background: rgba(255, 69, 58, 0.14);
+}
+
+.ticket-item.damaged h3 {
+  color: #ff453a;
+}

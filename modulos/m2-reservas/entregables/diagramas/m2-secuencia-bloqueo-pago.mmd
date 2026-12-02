@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    actor C as Comprador
+    participant M2 as M2 catalog
+    participant R as Redis
+    participant DB as PostgreSQL
+    participant M3 as M3 pagos
+    participant M4 as M4 emisión
+
+    C->>M2: POST /api/asientos/bloquear con JWT
+    M2->>R: límite de intentos (rl:bloqueo)
+    M2->>DB: SELECT evento FOR SHARE, revisa PUBLICADO y que ningún asiento esté VENDIDO
+    M2->>R: EVALSHA LUA_BLOQUEAR (todo o nada, SET NX EX)
+    R-->>M2: OK y reloj de Redis
+    M2->>DB: UPDATE asiento a BLOQUEADO, version+1, solo si no está VENDIDO, y COMMIT
+    M2->>R: PUBLISH eventos:{id} (cambios firmados con la llave del bus)
+    M2-->>C: lock_token, exp, total_centavos, asientos
+    C->>M3: orden cifrada que contiene el lock_token
+    M3->>M2: POST /internal/lock-tokens/verify
+    M2-->>M3: valid, lock_held, precios y total desde la BD de M2
+    alt pago aprobado
+        M3->>M4: POST /internal/emision/boletos (uno por asiento)
+        M4->>M2: POST /internal/lock-tokens/verify
+        M4->>M2: POST /internal/asientos/vendido
+        M2->>DB: SELECT asiento FOR UPDATE, UPDATE a VENDIDO, COMMIT
+        M2->>R: borra lock (compare-and-delete) y PUBLISH VENDIDO
+    else pago rechazado
+        M3->>M2: POST /internal/asientos/liberar (con lock_token recomendado)
+        M2->>R: compare-and-delete de las llaves de ESE bloqueo
+        M2->>DB: UPDATE a DISPONIBLE donde lock_jti coincide, COMMIT
+        M2->>R: PUBLISH DISPONIBLE
+    end

@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant B as Navegador
+    participant W as Réplica 1 (WebSocket)
+    participant R as Redis
+    participant X as Réplica 2
+    participant DB as PostgreSQL
+
+    B->>W: WS /ws/eventos/{id}
+    W->>DB: el evento existe y no es BORRADOR
+    W->>W: conn_id = 16 bytes aleatorios y map_key = HKDF(MAP_HMAC_KEY, salt=conn_id, info="mapa|"+id)
+    W->>W: registra la conexión ANTES de leer el snapshot
+    W-->>B: hello con conn_id y map_key
+    W->>DB: lee el snapshot
+    W-->>B: snapshot con sig = HMAC(map_key, canonical(payload))
+    Note over B: importKey(map_key) y verify antes de pintar
+    X->>DB: cambio de asiento y COMMIT
+    X->>R: PUBLISH eventos:{id} con payload y sig del bus
+    R-->>W: mensaje (suscripción eventos:*)
+    W->>W: verifica la firma del bus y firma con la map_key de cada conexión
+    W-->>B: seat_update con payload y sig
+    Note over B: descarta si la firma falla o si version no es mayor

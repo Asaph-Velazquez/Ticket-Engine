@@ -110,6 +110,19 @@ public final class TicketCryptoService {
         return keyId;
     }
 
+    /** true si {@code candidate} es exactamente la llave pública P-256 con la que este servicio firma (p. ej. la de un certificado). */
+    public boolean matchesPublicKey(PublicKey candidate) {
+        if (!(candidate instanceof ECPublicKey ec)) {
+            return false;
+        }
+        try {
+            requireP256(ec.getParams(), p256Parameters());
+        } catch (GeneralSecurityException | IllegalArgumentException ex) {
+            return false;
+        }
+        return publicKey.getW().equals(ec.getW());
+    }
+
     public Map<String, Object> publicJwk() {
         return Map.of("kty", "EC", "crv", "P-256", "alg", "ES256", "use", "sig",
                 "kid", keyId, "x", B64.encodeToString(unsigned32(publicKey.getW().getAffineX())),

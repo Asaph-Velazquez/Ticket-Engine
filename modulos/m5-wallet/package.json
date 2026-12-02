@@ -1,0 +1,17 @@
+{
+  "name": "wallet-web",
+  "type": "module",
+  "scripts": {
+    "test:cripto": "node tests/cripto/test.mjs && node tests/cripto/jws.mjs",
+    "test:storage": "node tests/storage/test.mjs",
+    "test:integracion": "node tests/integracion/test.mjs && node tests/integracion/sesion.mjs",
+    "test": "npm run test:cripto && npm run test:storage && npm run test:integracion && npm run test:pki",
+    "test:pki": "node tests/pki/cadena.mjs && node tests/pki/wallet.mjs"
+  },
+  "dependencies": {
+    "dexie": "^4.4.7"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.7"
+  }
+}

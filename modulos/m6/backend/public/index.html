@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ticketmaster • Control de Acceso y Auditoría (Módulo 6)</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --tm-blue: #026cdf;
+      --tm-blue-dark: #0153ad;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --valid: #00a859;
+      --replay: #ea580c;
+      --fake: #e11d48;
+      --used: #026cdf;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding-bottom: 48px;
+    }
+    header {
+      background: var(--tm-blue);
+      color: #ffffff;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      box-shadow: 0 2px 10px rgba(2, 108, 223, 0.2);
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand-logo {
+      font-size: 1.5rem;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: -0.03em;
+    }
+    .brand-sub {
+      font-size: 0.85rem;
+      opacity: 0.9;
+      font-weight: 500;
+    }
+    .header-pills {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .header-pill {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 1260px;
+      margin: 28px auto;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: 390px 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    /* Ticketmaster SafeTix Pass Card */
+    .tm-pass {
+      background: var(--card);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      border: 1px solid var(--border);
+    }
+    .tm-pass-top {
+      background: var(--tm-blue);
+      color: #fff;
+      padding: 18px 22px 14px;
+    }
+    .tm-pass-eyebrow {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      opacity: 0.85;
+      text-transform: uppercase;
+    }
+    .tm-pass-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+    .tm-pass-venue {
+      font-size: 0.8rem;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+    .tm-seat-bar {
+      background: var(--tm-blue-dark);
+      color: #fff;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 12px 16px;
+      text-align: center;
+    }
+    .tm-seat-bar .lbl {
+      font-size: 0.65rem;
+      font-weight: 700;
+      opacity: 0.75;
+      letter-spacing: 0.06em;
+    }
+    .tm-seat-bar .val {
+      font-size: 1.2rem;
+      font-weight: 900;
+      margin-top: 2px;
+    }
+    .tm-qr-body {
+      padding: 24px;
+      text-align: center;
+    }
+    .tm-qr-body img {
+      width: 240px;
+      height: 240px;
+      display: block;
+      margin: 0 auto;
+    }
+    .safetix-bar {
+      margin: 16px 0 8px;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .safetix-fill {
+      height: 100%;
+      background: var(--tm-blue);
+      transition: width 0.35s linear;
+    }
+    .safetix-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .safetix-meta strong { color: var(--tm-blue); }
+
+    .controls-box {
+      padding: 0 22px 22px;
+    }
+    label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    .mode-pills {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .mode-pill {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 4px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-pill.active {
+      background: var(--tm-blue);
+      color: #fff;
+      border-color: var(--tm-blue);
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      flex: 1;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+    }
+    .btn-primary {
+      background: var(--tm-blue);
+      color: #fff;
+    }
+    .btn-outline {
+      background: #fff;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+
+    /* Right Dashboard */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    .status-banner {
+      border-radius: 16px;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+      color: #fff;
+      background: var(--tm-blue);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      transition: background 0.2s;
+    }
+    .status-banner.VALID { background: var(--valid); }
+    .status-banner.REPLAY { background: var(--replay); }
+    .status-banner.FAKE { background: var(--fake); }
+    .status-banner.ALREADY_USED { background: var(--used); }
+
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 780px) {
+      .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    }
+    .kpi-tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .kpi-tile .lbl {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .kpi-tile .num {
+      font-size: 1.6rem;
+      font-weight: 900;
+      margin-top: 2px;
+    }
+
+    .event-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .event-name { font-size: 1.05rem; font-weight: 900; }
+    .event-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+    .source-badge {
+      font-size: 0.68rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: #e2e8f0;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .source-badge.M2 { background: #dcfce7; color: #166534; }
+    .source-badge.STALE { background: #ffedd5; color: #9a3412; }
+    .event-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    @media (max-width: 780px) {
+      .event-stats { grid-template-columns: repeat(2, 1fr); }
+    }
+    .event-stat { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+    .event-stat .lbl { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+    .event-stat .num { font-size: 1.15rem; font-weight: 900; }
+    .sec-detail { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+    .sec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .sec-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .sec-bar {
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 99px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .sec-fill {
+      height: 100%;
+      background: var(--tm-blue);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      margin-top: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 10px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    th {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .tag {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: #fff;
+    }
+    .tag.VALID { background: var(--valid); }
+    .tag.REPLAY { background: var(--replay); }
+    .tag.FAKE { background: var(--fake); }
+    .tag.ALREADY_USED { background: var(--used); }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-logo">ticketmaster</span>
+      <span class="brand-sub">SafeTix™ Validator & Libro Mayor de Auditoría (Módulo 6)</span>
+    </div>
+    <div class="header-pills">
+      <div class="header-pill" id="lanIpPill">IP Celular: Cargando...</div>
+      <div class="header-pill" id="chainPill">Hash-Chain: Íntegra</div>
+    </div>
+  </header>
+
+  <!-- SESIÓN DEL OPERADOR (Integración M1: cuentas staff/admin y escáneres enrolados) -->
+  <style>
+    .op-bar { max-width: 1260px; margin: 20px auto 0; padding: 0 24px; }
+    .op-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px;
+      display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; box-shadow: 0 4px 16px rgba(15,23,42,0.04); }
+    .op-card .op-title { flex: 1 1 100%; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
+    .op-card .op-field { display: flex; flex-direction: column; min-width: 160px; flex: 1 1 160px; }
+    .op-card input { padding: 9px 11px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 0.86rem; color: var(--text); }
+    .op-card .btn { flex: 0 0 auto; }
+    .op-chip { display: inline-block; padding: 3px 10px; border-radius: 99px; background: #eff6ff; color: var(--tm-blue); font-size: 0.72rem; font-weight: 700; }
+    .op-msg { flex: 1 1 100%; font-size: 0.8rem; color: var(--muted); }
+    .op-msg.err { color: var(--fake); font-weight: 600; }
+    .op-device { flex: 1 1 100%; border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; font-size: 0.8rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <section class="op-bar" id="opBar" hidden>
+    <div class="op-card">
+      <div class="op-title">
+        <strong id="opTitle">Sesión del operador</strong>
+        <span><span class="op-chip" id="opProvider">—</span> <span class="op-chip" id="opDeviceChip" hidden></span></span>
+      </div>
+
+      <form id="opLoginForm" style="display: contents;" onsubmit="event.preventDefault(); M6Auth.login(false);">
+        <div class="op-field">
+          <label for="opEmail">Correo</label>
+          <input id="opEmail" type="email" autocomplete="username" required />
+        </div>
+        <div class="op-field">
+          <label for="opPassword">Contraseña</label>
+          <input id="opPassword" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="op-field" id="opPinField" hidden>
+          <label for="opPin">PIN 2FA (demo)</label>
+          <input id="opPin" type="password" inputmode="numeric" maxlength="6" />
+        </div>
+        <div class="op-field">
+          <label for="opGate">Puerta</label>
+          <input id="opGate" value="PUERTA-NORTE-01" />
+        </div>
+        <button class="btn btn-primary" type="submit" id="opLoginBtn">Iniciar sesión</button>
+        <button class="btn btn-outline" type="button" id="opForceBtn" hidden onclick="M6Auth.login(true)">Cerrar la otra sesión y entrar aquí</button>
+      </form>
+
+      <div id="opSessionBox" style="display: contents;" hidden>
+        <div class="op-msg" id="opSessionInfo"></div>
+        <button class="btn btn-outline" type="button" onclick="M6Auth.logout()">Cerrar sesión</button>
+      </div>
+
+      <div class="op-msg" id="opMsg"></div>
+
+      <div class="op-device" id="opDeviceBox" hidden>
+        <div style="flex: 1 1 100%;" id="opDeviceInfo"></div>
+        <div class="op-field" id="opEnrollField">
+          <label for="opEnrollCode">Código de enrolamiento de M1</label>
+          <input id="opEnrollCode" autocomplete="off" placeholder="Lo genera el admin en M1 (/devices/enrollment-codes)" />
+        </div>
+        <button class="btn btn-outline" type="button" id="opEnrollBtn" onclick="M6Auth.enroll()">Enrolar este navegador como escáner</button>
+        <button class="btn btn-outline" type="button" id="opForgetBtn" hidden onclick="M6Auth.forgetDevice()">Olvidar escáner</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="container">
+    <!-- IZQUIERDA: BOLETO DIGITAL SAFETIX™ PARA ESCANEAR CON EL IPHONE -->
+    <div class="tm-pass">
+      <div class="tm-pass-top">
+        <div class="tm-pass-eyebrow">BOLETO SAFETIX™ • ECDSA P-256</div>
+        <div class="tm-pass-title" id="passEventName">Cargando evento…</div>
+        <div class="tm-pass-venue" id="passEventVenue"></div>
+      </div>
+
+      <div class="tm-seat-bar">
+        <div>
+          <div class="lbl">SECCIÓN</div>
+          <div class="val" id="passSec">VIP</div>
+        </div>
+        <div>
+          <div class="lbl">FILA</div>
+          <div class="val" id="passRow">A</div>
+        </div>
+        <div>
+          <div class="lbl">ASIENTO</div>
+          <div class="val" id="passSeat">01</div>
+        </div>
+      </div>
+
+      <div class="tm-qr-body">
+        <img id="qrImage" src="" alt="QR SafeTix" />
+        <div class="safetix-bar">
+          <div class="safetix-fill" id="totpFill" style="width: 100%;"></div>
+        </div>
+        <div class="safetix-meta">
+          <span>Escanea con tu iPhone • Rota cada 15s</span>
+          <strong id="totpCountdownLabel">15s</strong>
+        </div>
+      </div>
+
+      <div class="controls-box">
+        <label for="ticketSelect">Boleto Activo</label>
+        <select id="ticketSelect"></select>
+
+        <label>Escenario de Prueba</label>
+        <div class="mode-pills">
+          <button class="mode-pill active" data-mode="VALID" onclick="setMode('VALID')">Válido</button>
+          <button class="mode-pill" data-mode="REPLAY" onclick="setMode('REPLAY')">Replay</button>
+          <button class="mode-pill" data-mode="FAKE_SIGNATURE" onclick="setMode('FAKE_SIGNATURE')">Firma Falsa</button>
+          <button class="mode-pill" data-mode="FAKE_HMAC" onclick="setMode('FAKE_HMAC')">Sin Llave</button>
+        </div>
+
+        <div class="btn-row" style="margin-bottom: 8px;">
+          <button class="btn btn-primary" onclick="simulateScanFromWeb()">Validar Ahora</button>
+          <button class="btn btn-outline" onclick="resetSelectedTicket()">Restaurar Boleto</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-outline" onclick="resetAllTickets()">Restaurar Todos los Boletos</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- DERECHA: PANEL DE AFORO Y AUDITORÍA EN TIEMPO REAL -->
+    <div>
+      <div class="status-banner" id="lastScanBanner">
+        <div>
+          <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; font-weight: 700;">
+            Última Lectura en Torniquete
+          </div>
+          <div style="font-size: 1.3rem; font-weight: 900; margin-top: 2px;" id="bannerTitle">
+            Listo para Escanear
+          </div>
+          <div style="font-size: 0.85rem; opacity: 0.92; margin-top: 2px;" id="bannerMsg">
+            Apunta la cámara de tu iPhone al código QR de la izquierda.
+          </div>
+        </div>
+        <div style="text-align: right; min-width: 95px;">
+          <div style="font-size: 1.45rem; font-weight: 900;" id="bannerLatency">-- ms</div>
+          <div style="font-size: 0.72rem; opacity: 0.85;">Sub-segundo</div>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi-tile">
+          <div class="lbl">Aforo Dentro</div>
+          <div class="num" id="kpiInside" style="color: var(--tm-blue);">-- / --</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="lbl">Válidos</div>
+          <div class="num" id="kpiValid" style="color: var(--valid);">0</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="lbl">Replay</div>
+          <div class="num" id="kpiReplay" style="color: var(--replay);">0</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="lbl">Falsos</div>
+          <div class="num" id="kpiFake" style="color: var(--fake);">0</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="lbl">Ya Usados</div>
+          <div class="num" id="kpiUsed" style="color: var(--used);">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="event-head">
+          <div>
+            <div class="event-name" id="eventName">Cargando evento…</div>
+            <div class="event-sub" id="eventWhen"></div>
+          </div>
+          <span class="source-badge" id="eventSource">--</span>
+        </div>
+        <div class="event-stats">
+          <div class="event-stat"><div class="lbl">Capacidad</div><div class="num" id="eventCapacity">--</div></div>
+          <div class="event-stat"><div class="lbl">Vendidos</div><div class="num" id="eventSold">--</div></div>
+          <div class="event-stat"><div class="lbl">Boletos en M6</div><div class="num" id="eventIssued">--</div></div>
+          <div class="event-stat"><div class="lbl">Personas dentro</div><div class="num" id="eventInside" style="color: var(--valid);">--</div></div>
+        </div>
+        <div class="event-sub" id="eventSyncInfo"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size: 0.95rem;">Ocupación del Auditorio por Sección</strong>
+          <span style="font-size: 0.82rem; color: var(--tm-blue); font-weight: 700;" id="occupancyPctLabel">0%</span>
+        </div>
+        <div class="sec-grid" id="sectionsGrid"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <strong style="font-size: 0.95rem;">Libro Mayor de Auditoría (SHA-256 Hash-Chain)</strong>
+            <div style="font-size: 0.78rem; color: var(--muted);">Cada registro está encadenado al hash SHA-256 anterior</div>
+          </div>
+          <button class="btn btn-outline" style="flex:0; padding: 7px 14px;" onclick="verifyChainNow()">
+            Verificar Cadena
+          </button>
+        </div>
+
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Estado</th>
+                <th>Boleto</th>
+                <th>Puerta</th>
+                <th>Tiempo</th>
+                <th>Hash SHA-256</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Sesión del operador del panel (Integración M1). El token de M6 vive en sessionStorage (por pestaña);
+    // la llave del escáner enrolado es una CryptoKey P-256 NO extraíble guardada en IndexedDB.
+    const M6Auth = (() => {
+      const SS_KEY = 'm6.operatorSession';
+      const LS_DEVICE = 'm6.scannerDevice';
+      const DEVICE_PREFIX = 'm6-device-login-v1';
+      let config = null;
+      let session = null; // { jwtToken, jti, operator }
+      const $ = (id) => document.getElementById(id);
+      const store = {
+        get(s, k) { try { return JSON.parse(s.getItem(k) || 'null'); } catch { return null; } },
+        set(s, k, v) { try { v == null ? s.removeItem(k) : s.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
+      };
+
+      // ---- DER mínimo para el CSR PKCS#10 (WebCrypto no genera CSR) ----
+      const cat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+      const derLen = (n) => { if (n < 128) return [n]; const b = []; while (n > 0) { b.unshift(n & 255); n >>= 8; } return [0x80 | b.length, ...b]; };
+      const tlv = (tag, bytes) => cat(new Uint8Array([tag, ...derLen(bytes.length)]), bytes);
+      const oid = (s) => { const p = s.split('.').map(Number); const out = [40 * p[0] + p[1]]; for (const v of p.slice(2)) { const st = [v & 127]; let x = Math.floor(v / 128); while (x > 0) { st.unshift((x & 127) | 128); x = Math.floor(x / 128); } out.push(...st); } return tlv(0x06, new Uint8Array(out)); };
+      const derInt = (b) => { let i = 0; while (i < b.length - 1 && b[i] === 0) i++; let v = b.slice(i); if (v[0] & 128) v = cat(new Uint8Array([0]), v); return tlv(0x02, v); };
+      const p1363ToDer = (raw) => { const r = new Uint8Array(raw); return tlv(0x30, cat(derInt(r.slice(0, 32)), derInt(r.slice(32)))); };
+      const b64 = (bytes) => { let s = ''; bytes.forEach((c) => { s += String.fromCharCode(c); }); return btoa(s); };
+      const b64url = (bytes) => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+      async function buildCsrPem(keyPair, cn) {
+        const spki = new Uint8Array(await crypto.subtle.exportKey('spki', keyPair.publicKey));
+        const name = tlv(0x30, tlv(0x31, tlv(0x30, cat(oid('2.5.4.3'), tlv(0x0c, new TextEncoder().encode(cn))))));
+        const cri = tlv(0x30, cat(tlv(0x02, new Uint8Array([0])), name, spki, new Uint8Array([0xa0, 0x00])));
+        const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, cri);
+        const csr = tlv(0x30, cat(cri, tlv(0x30, oid('1.2.840.10045.4.3.2')), tlv(0x03, cat(new Uint8Array([0]), p1363ToDer(sig)))));
+        return `-----BEGIN CERTIFICATE REQUEST-----\n${b64(csr).match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE REQUEST-----\n`;
+      }
+
+      // ---- IndexedDB para la CryptoKey del escáner ----
+      function idb() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open('m6-scanner', 1);
+          req.onupgradeneeded = () => req.result.createObjectStore('keys');
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+      async function idbOp(mode, fn) {
+        const db = await idb();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('keys', mode);
+          const req = fn(tx.objectStore('keys'));
+          tx.oncomplete = () => resolve(req && req.result);
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      function scannerId() {
+        let id = store.get(localStorage, 'm6.webScannerId');
+        if (!id) { id = `WEB-PANEL-${Math.random().toString(36).slice(2, 6).toUpperCase()}`; store.set(localStorage, 'm6.webScannerId', id); }
+        return id;
+      }
+      const device = () => store.get(localStorage, LS_DEVICE);
+      const show = (id, on) => { $(id).hidden = !on; };
+      function msg(text, isErr = false) { $('opMsg').textContent = text || ''; $('opMsg').className = `op-msg${isErr ? ' err' : ''}`; }
+
+      function render() {
+        if (!config) return;
+        const viaM1 = config.identityProvider === 'M1';
+        show('opBar', true);
+        $('opProvider').textContent = viaM1 ? 'Cuentas de M1 (staff / admin)' : 'Modo demo (operadores locales de M6)';
+        show('opPinField', config.pinRequired);
+        $('opPin').required = Boolean(config.pinRequired);
+        show('opLoginForm', !session);
+        show('opSessionBox', Boolean(session));
+        if (session) {
+          const o = session.operator;
+          $('opTitle').textContent = `Operador: ${o.name}`;
+          const bound = session.deviceBinding ? ` • escáner enrolado ${o.scannerId}` : ` • escáner ${o.scannerId}`;
+          $('opSessionInfo').textContent = `${o.email || o.operatorId} • ${o.m1Role ? `rol M1 ${o.m1Role}` : o.badgeRole} • puerta ${o.gateId}${bound}`;
+        } else {
+          $('opTitle').textContent = config.operatorSessionRequired
+            ? 'Inicia sesión para validar boletos'
+            : 'Sesión del operador (opcional en modo demo)';
+        }
+        const d = device();
+        show('opDeviceBox', config.deviceEnrollmentAvailable && !session);
+        show('opDeviceChip', Boolean(d));
+        if (d) $('opDeviceChip').textContent = `Escáner device-${d.deviceId.slice(0, 8)}`;
+        show('opEnrollField', !d);
+        show('opEnrollBtn', !d);
+        show('opForgetBtn', Boolean(d));
+        $('opDeviceInfo').textContent = d
+          ? `Este navegador está enrolado en M1 como «${d.name}» (certificado ${d.certSerial}). Se usará al iniciar sesión.`
+          : config.deviceRequired
+            ? 'Este validador exige un escáner enrolado en M1: pide al admin un código de enrolamiento.'
+            : 'Opcional: enrola este navegador como escáner de M1 para ligar la sesión a un dispositivo.';
+      }
+
+      async function deviceProof(email) {
+        const d = device();
+        if (!d) return {};
+        const keyPair = await idbOp('readonly', (s) => s.get('scanner'));
+        if (!keyPair?.privateKey) { store.set(localStorage, LS_DEVICE, null); throw new Error('La llave del escáner ya no está en este navegador; vuelve a enrolarlo.'); }
+        const ch = await fetch('/api/auth/device/challenge', { method: 'POST' }).then((r) => r.json());
+        if (!ch.ok) throw new Error(ch.error || 'No se pudo obtener el reto del dispositivo');
+        const message = new TextEncoder().encode(`${DEVICE_PREFIX}|${ch.nonce}|${email}`);
+        const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, message);
+        return { deviceCertificatePem: d.certificatePem, challengeId: ch.challengeId, deviceSignature: b64url(new Uint8Array(sig)) };
+      }
+
+      async function login(forceRelease) {
+        const email = $('opEmail').value.trim().toLowerCase();
+        const body = {
+          username: email,
+          password: $('opPassword').value,
+          pin: $('opPin').value || undefined,
+          gateId: $('opGate').value.trim() || 'PUERTA-NORTE-01',
+          scannerId: scannerId(),
+          forceRelease: Boolean(forceRelease),
+        };
+        $('opLoginBtn').disabled = true;
+        msg('Verificando…');
+        try {
+          Object.assign(body, await deviceProof(email));
+          const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const data = await res.json();
+          show('opForceBtn', res.status === 409 && data.code === 'ALREADY_LOGGED_IN_OTHER_DEVICE');
+          if (!res.ok || !data.ok) { msg(data.error || `Error ${res.status}`, true); return; }
+          session = { jwtToken: data.security.jwtToken, jti: data.security.jti, operator: data.operator, deviceBinding: data.security.deviceBinding };
+          store.set(sessionStorage, SS_KEY, session);
+          $('opPassword').value = '';
+          $('opPin').value = '';
+          show('opForceBtn', false);
+          msg(data.security.identityProvider === 'M1' ? 'Sesión iniciada con tu cuenta de M1.' : 'Sesión iniciada (modo demo).');
+          render();
+        } catch (err) {
+          msg(err.message, true);
+        } finally {
+          $('opLoginBtn').disabled = false;
+        }
+      }
+
+      async function logout() {
+        if (session) await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.jwtToken}` } }).catch(() => {});
+        clear('Sesión cerrada.');
+      }
+
+      function clear(text, isErr = false) {
+        session = null;
+        store.set(sessionStorage, SS_KEY, null);
+        msg(text, isErr);
+        render();
+      }
+
+      async function enroll() {
+        const code = $('opEnrollCode').value.trim();
+        if (!code) { msg('Escribe el código de enrolamiento que generó el admin en M1.', true); return; }
+        if (!window.isSecureContext || !crypto.subtle) { msg('El enrolamiento requiere HTTPS o localhost (WebCrypto).', true); return; }
+        $('opEnrollBtn').disabled = true;
+        msg('Generando llave P-256 y CSR…');
+        try {
+          const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+          const csrPem = await buildCsrPem(keyPair, scannerId());
+          const res = await fetch('/api/auth/device/enroll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, csrPem }) });
+          const data = await res.json();
+          if (!res.ok || !data.ok) { msg(data.error || `Error ${res.status}`, true); return; }
+          await idbOp('readwrite', (s) => s.put(keyPair, 'scanner'));
+          store.set(localStorage, LS_DEVICE, { deviceId: data.deviceId, name: data.name, certSerial: data.certSerial, certificatePem: data.certificatePem });
+          $('opEnrollCode').value = '';
+          msg('Escáner enrolado en M1. Inicia sesión para ligar tu sesión a este dispositivo.');
+          render();
+        } catch (err) {
+          msg(`No se pudo enrolar: ${err.message}`, true);
+        } finally {
+          $('opEnrollBtn').disabled = false;
+        }
+      }
+
+      async function forgetDevice() {
+        await idbOp('readwrite', (s) => s.delete('scanner')).catch(() => {});
+        store.set(localStorage, LS_DEVICE, null);
+        msg('Se borró la llave del escáner de este navegador (el admin puede revocarlo en M1).');
+        render();
+      }
+
+      async function init() {
+        try {
+          config = await fetch('/api/auth/config').then((r) => r.json());
+        } catch {
+          return;
+        }
+        session = store.get(sessionStorage, SS_KEY);
+        if (session) {
+          const me = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${session.jwtToken}` } });
+          if (!me.ok) clear('Tu sesión anterior ya no es válida.', true);
+        }
+        render();
+      }
+
+      /** Cabecera Authorization para /api/access/validate (vacía sin sesión). */
+      function headers() {
+        return session ? { Authorization: `Bearer ${session.jwtToken}` } : {};
+      }
+      function handleUnauthorized(res) {
+        if (res.status === 401 && session) clear('Tu sesión de operador expiró o fue revocada. Vuelve a iniciar sesión.', true);
+        else if (res.status === 401) msg('Inicia sesión como operador para validar boletos.', true);
+      }
+      function onRevoked(evt) {
+        if (session && evt && evt.revokedJti === session.jti) {
+          clear(evt.reason ? `Sesión revocada: ${evt.reason}` : 'Tu sesión se liberó desde otro dispositivo.', true);
+        }
+      }
+
+      init();
+      return { login, logout, enroll, forgetDevice, headers, handleUnauthorized, onRevoked, scannerId };
+    })();
+  </script>
+
+  <script>
+    let tickets = [];
+    let selectedTicketId = null;
+    let currentMode = 'VALID';
+    let lastQrEnvelopeString = null;
+    let currentQrStep = null;
+
+    const socket = io();
+
+    socket.on('stats:updated', (dashboard) => {
+      renderDashboard(dashboard);
+      loadTickets(false);
+    });
+
+    socket.on('audit:new_scan', (scanResult) => {
+      renderLastScanBanner(scanResult);
+    });
+
+    socket.on('auth:session_revoked', (evt) => M6Auth.onRevoked(evt));
+
+    async function init() {
+      const healthRes = await fetch('/api/health').then(r => r.json());
+      document.getElementById('lanIpPill').textContent =
+        `IP iPhone: ${healthRes.network.recommendedMobileApiUrl}`;
+
+      await loadTickets(true);
+      const dash = await fetch('/api/audit/dashboard').then(r => r.json());
+      renderDashboard(dash);
+
+      setInterval(tickTotpTimer, 1000);
+    }
+
+    async function loadTickets(selectFirst = false) {
+      const data = await fetch('/api/tickets').then(r => r.json());
+      tickets = data.tickets || [];
+      const select = document.getElementById('ticketSelect');
+      const prevVal = select.value || selectedTicketId;
+      select.innerHTML = '';
+
+      tickets.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.ticketId;
+        const tag = t.status === 'USED' ? '[Usado]' : '[Disponible]';
+        opt.textContent = `${tag} ${t.ticketId} — ${t.section} ${t.row}-${t.seat} (${t.buyerName})`;
+        select.appendChild(opt);
+      });
+
+      if (selectFirst && tickets.length > 0) {
+        selectedTicketId = tickets[0].ticketId;
+        select.value = selectedTicketId;
+        await refreshQr();
+      } else if (prevVal) {
+        selectedTicketId = prevVal;
+        select.value = prevVal;
+        await refreshQr();
+      }
+    }
+
+    document.getElementById('ticketSelect').addEventListener('change', async (e) => {
+      selectedTicketId = e.target.value;
+      await refreshQr();
+    });
+
+    async function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+      await refreshQr();
+    }
+
+    async function refreshQr() {
+      if (!selectedTicketId) return;
+      const res = await fetch(`/api/simulator/qr/${selectedTicketId}?mode=${currentMode}`).then(r => r.json());
+      if (res.error) return;
+
+      lastQrEnvelopeString = res.qrRawString;
+      currentQrStep = res.totp.currentStep;
+
+      document.getElementById('qrImage').src = res.qrDataUrl;
+      document.getElementById('passSec').textContent = res.ticket.section;
+      document.getElementById('passRow').textContent = res.ticket.row;
+      document.getElementById('passSeat').textContent = res.ticket.seat;
+    }
+
+    async function tickTotpTimer() {
+      const nowMs = Date.now();
+      const windowSec = 15;
+      const step = Math.floor(nowMs / (windowSec * 1000));
+      const secInto = Math.floor((nowMs / 1000) % windowSec);
+      const secLeft = windowSec - secInto;
+      const pct = (secLeft / windowSec) * 100;
+
+      document.getElementById('totpCountdownLabel').textContent = `${secLeft}s`;
+      document.getElementById('totpFill').style.width = `${pct}%`;
+
+      if (currentQrStep !== null && step !== currentQrStep) {
+        await refreshQr();
+      }
+    }
+
+    async function simulateScanFromWeb() {
+      if (!lastQrEnvelopeString) return;
+      const httpRes = await fetch('/api/access/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...M6Auth.headers() },
+        body: JSON.stringify({
+          qrData: lastQrEnvelopeString,
+          gateId: 'PUERTA-NORTE-01',
+          scannerId: M6Auth.scannerId(),
+        }),
+      });
+      const res = await httpRes.json();
+      M6Auth.handleUnauthorized(httpRes);
+
+      renderLastScanBanner(res);
+    }
+
+    async function resetSelectedTicket() {
+      if (!selectedTicketId) return;
+      await fetch(`/api/tickets/${selectedTicketId}/reset`, { method: 'POST' });
+      await loadTickets(false);
+    }
+
+    async function resetAllTickets() {
+      await fetch('/api/tickets/reset-all', { method: 'POST' });
+      await loadTickets(false);
+    }
+
+    async function verifyChainNow() {
+      const res = await fetch('/api/audit/verify-chain').then(r => r.json());
+      alert(
+        res.intact
+          ? `Libro Mayor Íntegro\nBloques verificados: ${res.totalBlocks}\nÚltimo Hash SHA-256:\n${res.latestHash}`
+          : `Alerta de alteración:\n${res.reason}`
+      );
+    }
+
+    function renderLastScanBanner(scan) {
+      const banner = document.getElementById('lastScanBanner');
+      banner.className = `status-banner ${scan.status}`;
+      document.getElementById('bannerTitle').textContent = scan.title;
+      document.getElementById('bannerMsg').textContent = scan.message;
+      document.getElementById('bannerLatency').textContent = scan.latencyMs != null ? `${scan.latencyMs} ms` : '-- ms';
+    }
+
+    function escHtmlAforo(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+      ));
+    }
+
+    // Evento del panel: el de la cartelera de M2 (integración) o el evento demo de M6.
+    function renderEventSummary(dash) {
+      const ev = dash.event || {};
+      const occ = dash.occupancy || {};
+      const m2 = occ.m2;
+      const when = [
+        ev.eventDateShort || '',
+        ev.startTime ? `${ev.startTime}${ev.endTime ? '–' + ev.endTime : ''} h` : '',
+        ev.venue || '',
+      ].filter(Boolean).join(' · ');
+
+      document.getElementById('eventName').textContent = ev.name || 'Evento';
+      document.getElementById('eventWhen').textContent = when;
+      document.getElementById('passEventName').textContent = ev.name || 'Evento';
+      document.getElementById('passEventVenue').textContent =
+        [ev.venue, ev.eventDateShort].filter(Boolean).join(' • ');
+
+      const badge = document.getElementById('eventSource');
+      if (occ.source === 'M2') {
+        const stale = m2 && (m2.lastError || m2.usingCachedEvent);
+        badge.className = `source-badge ${stale ? 'STALE' : 'M2'}`;
+        badge.textContent = stale ? 'Cartelera M2 (último dato bueno)' : 'Cartelera M2';
+      } else {
+        badge.className = 'source-badge';
+        badge.textContent = 'Evento demo M6';
+      }
+
+      document.getElementById('eventCapacity').textContent = occ.totalCapacity ?? '--';
+      document.getElementById('eventSold').textContent = occ.soldCount ?? '—';
+      document.getElementById('eventIssued').textContent = occ.ticketsIssued ?? '--';
+      document.getElementById('eventInside').textContent = occ.checkedInCount ?? '--';
+
+      let info = 'Capacidad y secciones del evento demo de M6. Vendidos: no aplica (sin M2).';
+      if (m2) {
+        const t = m2.lastSyncAt ? new Date(m2.lastSyncAt).toLocaleTimeString('es-MX') : '—';
+        info = `Capacidad, zonas y vendidos según M2 (última lectura ${t}). ` +
+          'Personas dentro según los ingresos registrados por M6.';
+        if (m2.lastError) info += ` Aviso: ${m2.lastError}.`;
+        if (m2.ticketsOfOtherEvents) info += ` ${m2.ticketsOfOtherEvents} boleto(s) de M4 son de otros eventos.`;
+      }
+      document.getElementById('eventSyncInfo').textContent = info;
+    }
+
+    function renderDashboard(dash) {
+      if (!dash || !dash.occupancy) return;
+      document.getElementById('occupancyPctLabel').textContent =
+        `${dash.occupancy.capacityOccupancyPercent}% Ocupación`;
+      document.getElementById('kpiInside').textContent =
+        `${dash.occupancy.checkedInCount} / ${dash.occupancy.totalCapacity}`;
+      document.getElementById('kpiValid').textContent = dash.securityCounters.validEntries;
+      document.getElementById('kpiReplay').textContent = dash.securityCounters.replayBlocked;
+      document.getElementById('kpiFake').textContent = dash.securityCounters.fakeRejected;
+      document.getElementById('kpiUsed').textContent = dash.securityCounters.alreadyUsedBlocked;
+
+      document.getElementById('chainPill').textContent = dash.chainIntegrity.intact
+        ? `Hash-Chain: Íntegra (${dash.chainIntegrity.totalBlocks})`
+        : 'Hash-Chain: Alterada';
+
+      renderEventSummary(dash);
+
+      const secGrid = document.getElementById('sectionsGrid');
+      secGrid.innerHTML = dash.occupancy.sections.map(s => {
+        const color = /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : 'var(--tm-blue)';
+        const detail = s.sold !== undefined
+          ? `Filas ${escHtmlAforo((s.rows || []).join(', ') || '—')} · Vendidos ${s.sold} · Boletos ${s.issued}`
+          : `Boletos ${s.issued}`;
+        return `
+        <div class="sec-box">
+          <div style="display:flex; justify-content:space-between; font-weight:700; font-size:0.84rem;">
+            <span>${escHtmlAforo(s.section)}</span>
+            <span style="color:${color};">${s.inside}/${s.capacity}</span>
+          </div>
+          <div class="sec-bar">
+            <div class="sec-fill" style="width:${Math.min(100, s.occupancyPercent)}%; background:${color};"></div>
+          </div>
+          <div class="sec-detail">${detail}</div>
+        </div>
+      `;
+      }).join('');
+
+      const tbody = document.getElementById('ledgerTableBody');
+      tbody.innerHTML = (dash.recentLedger || []).slice(0, 12).map(b => `
+        <tr>
+          <td><strong>#${b.blockIndex}</strong></td>
+          <td><span class="tag ${b.validationResult}">${b.validationResult}</span></td>
+          <td><strong>${b.ticketId}</strong> <span style="color:var(--muted);">(${b.section} ${b.seatLabel})</span></td>
+          <td>${b.gateId}</td>
+          <td><strong>${b.latencyMs} ms</strong></td>
+          <td class="mono">${b.blockHash.slice(0, 20)}...</td>
+        </tr>
+      `).join('');
+    }
+
+    init();
+  </script>
+</body>
+</html>

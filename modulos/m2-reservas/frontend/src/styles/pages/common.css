@@ -1,0 +1,107 @@
+/* ---------- Acceso: columna centrada al estilo de la cuenta de Apple ---------- */
+
+.auth-page {
+  max-width: calc(var(--w-read) + 2 * var(--gutter));
+  padding-top: 40px;
+}
+
+.auth {
+  display: grid;
+  gap: 28px;
+  width: min(100%, 400px);
+  margin: 0 auto;
+}
+
+.auth__intro {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.auth__intro h1 {
+  margin-top: 6px;
+  font-size: 34px;
+  letter-spacing: -0.024em;
+}
+
+@media (min-width: 768px) {
+  .auth-page {
+    padding-top: 80px;
+  }
+  .auth__intro h1 {
+    font-size: 40px;
+  }
+}
+
+.auth__intro p {
+  max-width: 34ch;
+  color: var(--text-2);
+}
+
+.auth__glyph {
+  color: var(--text);
+}
+
+.auth__form .btn--primary {
+  margin-top: 6px;
+}
+
+.auth-switch {
+  font-size: 15px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.auth-aside {
+  max-width: 760px;
+  margin: 80px auto 0;
+  padding-top: 40px;
+  border-top: 1px solid var(--separator);
+}
+
+.auth-aside__title {
+  margin-bottom: 24px;
+  font-size: 21px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.auth-aside__list {
+  display: grid;
+  gap: 24px 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .auth-aside__list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.auth-aside__list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.auth-aside__list svg {
+  grid-row: 1 / 3;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+.auth-aside__list strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.auth-aside__list span {
+  font-size: 14px;
+  line-height: 1.43;
+  color: var(--text-2);
+}

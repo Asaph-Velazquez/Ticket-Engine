@@ -1,6 +1,7 @@
 package com.ticketengine.api;
 
 import com.ticketengine.application.TicketEmissionService;
+import com.ticketengine.crypto.CertificateChainService;
 import com.ticketengine.crypto.TicketCryptoService;
 import com.ticketengine.dto.EmissionResult;
 import com.ticketengine.dto.TicketIssueRequest;
@@ -30,12 +31,15 @@ public class TicketController {
     private final TicketEmissionService service;
     private final TicketCryptoService crypto;
     private final boolean demoEnabled;
+    private final CertificateChainService chain;
 
     public TicketController(TicketEmissionService service, TicketCryptoService crypto,
-                            @Value("${ticket.demo-enabled:false}") boolean demoEnabled) {
+                            @Value("${ticket.demo-enabled:false}") boolean demoEnabled,
+                            CertificateChainService chain) {
         this.service = service;
         this.crypto = crypto;
         this.demoEnabled = demoEnabled;
+        this.chain = chain;
     }
 
     @PostMapping("/api/demo/tickets")
@@ -67,7 +71,8 @@ public class TicketController {
 
     @GetMapping("/.well-known/jwks.json")
     public Map<String, Object> jwks() {
-        return Map.of("keys", List.of(crypto.publicJwk()));
+        // Con certificado del Módulo 1 la JWK incluye x5c (cadena hasta la raíz de la TTP) y x5t#S256.
+        return Map.of("keys", List.of(chain.jwk()));
     }
 
     @PostMapping("/verify")

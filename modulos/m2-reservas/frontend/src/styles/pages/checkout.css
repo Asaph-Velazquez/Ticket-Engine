@@ -1,0 +1,419 @@
+/* ---------- Pago: hojas al estilo Apple Pay sobre fondo agrupado ---------- */
+
+.checkout__head {
+  margin-bottom: 24px;
+}
+
+.lock-timer {
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.lock-timer .digits {
+  margin-left: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lock-timer.is-low .digits {
+  color: var(--bad);
+}
+
+.checkout__grid {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.checkout__left {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* Teléfono: el resumen, luego el paso de pago y al final la explicación criptográfica */
+@media (max-width: 899px) {
+  .checkout__left {
+    display: contents;
+  }
+  .summary {
+    order: 1;
+  }
+  .pay {
+    order: 2;
+  }
+  .protect {
+    order: 3;
+  }
+}
+
+@media (min-width: 900px) {
+  .checkout__grid {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 24px;
+  }
+  .pay {
+    position: sticky;
+    top: calc(var(--nav-h) + 24px);
+  }
+}
+
+/* Resumen */
+.summary,
+.pay {
+  border-radius: var(--r-panel);
+  background: var(--cell);
+  padding: 24px 20px;
+}
+
+@media (min-width: 768px) {
+  .summary,
+  .pay {
+    padding: 32px;
+  }
+}
+
+.summary__event {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 18px;
+}
+
+.summary__name {
+  margin-bottom: 4px;
+  font-size: 24px;
+  line-height: 1.17;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.summary__items {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.summary__items td {
+  padding: 12px 0;
+  border-top: 1px solid var(--separator);
+  vertical-align: baseline;
+}
+
+.summary__items .num-cell {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 16px;
+}
+
+.summary__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
+}
+
+.summary__total-label {
+  display: grid;
+  gap: 2px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.summary__by {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+
+.summary__amount {
+  font-size: 40px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.summary__folio {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.summary .notice {
+  margin-top: 16px;
+  background: var(--bg-grouped);
+}
+
+/* ---------- Cómo se protege tu orden: lista de funciones ---------- */
+
+.protect__steps {
+  display: grid;
+  gap: 22px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.protect__steps li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.protect__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transition: background-color 0.35s var(--ease), color 0.35s var(--ease);
+}
+
+.protect__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.is-done .protect__icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.is-done .protect__icon svg {
+  animation: mark-pop 0.45s var(--spring);
+}
+
+@keyframes mark-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.protect__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.protect__title strong {
+  font-weight: 600;
+}
+
+.protect__text {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.protect__kv {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-grouped);
+  animation: fade-in 0.4s var(--ease);
+}
+
+.protect__kv > div {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  gap: 12px;
+}
+
+.protect__kv dt {
+  font-size: 12px;
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+
+.protect__kv dd {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.protect__foot {
+  margin-top: 22px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+@media (max-width: 480px) {
+  .protect__kv > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* ---------- Paso de pago ---------- */
+
+.pay {
+  display: grid;
+  gap: 20px;
+}
+
+.pay__head {
+  display: grid;
+  gap: 6px;
+}
+
+.pay__step {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.pay__title {
+  font-size: 28px;
+  line-height: 1.14;
+  letter-spacing: -0.022em;
+}
+
+.pay__note {
+  font-size: 12px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.stripe-mount {
+  min-height: 160px;
+}
+
+/* Tarjetas de prueba: filas tipo selector, bien rotuladas */
+.test-cards {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.test-cards__legend {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.test-cards__legend strong {
+  font-weight: 600;
+}
+
+.test-cards__legend span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.test-cards__list {
+  border-radius: var(--r-cell);
+  background: var(--bg-grouped);
+  overflow: hidden;
+}
+
+.test-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+  transition: background-color 0.2s var(--ease);
+}
+
+.test-card + .test-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 44px;
+  right: 0;
+  height: 1px;
+  background: var(--separator);
+}
+
+.test-card:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.test-card__radio {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--hairline);
+  flex: none;
+  transition: box-shadow 0.25s var(--ease);
+}
+
+.test-card.is-active .test-card__radio {
+  box-shadow: inset 0 0 0 6px var(--accent);
+}
+
+.test-card__body {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.test-card__num {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.test-card .estado {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ---------- Resultado ---------- */
+
+.pay__result {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 12px 0 4px;
+  text-align: center;
+}
+
+.pay__result .btn {
+  margin-top: 8px;
+}
+
+.result-mark {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 6px;
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: mark-pop 0.6s var(--spring);
+}
+
+.result-mark--ok {
+  stroke: var(--ok);
+}
+
+.result-mark--bad {
+  stroke: var(--bad);
+}
+
+.result-mark path {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: draw 0.5s 0.18s var(--ease) forwards;
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}

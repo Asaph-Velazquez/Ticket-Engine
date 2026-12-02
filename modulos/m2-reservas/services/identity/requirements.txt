@@ -1,0 +1,5 @@
+# Dependencias propias de M1 (además de boletos_common, ver common/pyproject.toml)
+argon2-cffi>=23.1        # RF-07: Argon2id para contraseñas
+email-validator>=2.1     # RF-01: validación de correo
+cryptography>=43         # RF-10..RF-17: PKI X.509, CSR, CRL
+PyJWT[crypto]>=2.9       # RF-02/RF-08: JWT ES256

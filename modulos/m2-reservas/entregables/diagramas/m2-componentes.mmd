@@ -1,0 +1,40 @@
+flowchart LR
+    NAV["Navegador / frontend"]
+    M1["M1 identidad · JWKS"]
+    M3["M3 pagos"]
+    M4["M4 emisión"]
+    M6["M6 acceso"]
+
+    subgraph M2["M2 · services/catalog (1..N réplicas)"]
+        RE["routes_eventos.py<br/>admin, cartelera, detalle, mapa"]
+        RA["routes_asientos.py<br/>bloquear, liberar"]
+        RI["routes_internal.py<br/>verify, liberar, vendido, capacidad"]
+        RW["routes_ws.py<br/>WS /ws/eventos/{id}"]
+        SV["servicio.py<br/>reglas y orden de operaciones"]
+        CR["crypto.py<br/>lock_token, HMAC, HKDF"]
+        LK["locks.py<br/>scripts Lua"]
+        RT["realtime.py<br/>Hub de conexiones + bus"]
+        SW["barrido.py<br/>expiración cada 3 s"]
+    end
+
+    PG[("PostgreSQL<br/>evento, zona, asiento")]
+    RD[("Redis<br/>lock:*, uheld:*, rl:*<br/>canal eventos:*")]
+
+    NAV -->|HTTPS + JWT| RE
+    NAV -->|HTTPS + JWT| RA
+    NAV -->|WSS| RW
+    M3 -->|X-Internal-Key| RI
+    M4 -->|X-Internal-Key| RI
+    M6 -->|X-Internal-Key| RI
+    RE --> SV
+    RA --> SV
+    RI --> SV
+    SW --> SV
+    RW --> RT
+    SV --> CR
+    SV --> LK
+    SV --> RT
+    SV --> PG
+    LK --> RD
+    RT -->|PUBLISH / PSUBSCRIBE| RD
+    RE -.->|valida JWT con JWKS en caché| M1

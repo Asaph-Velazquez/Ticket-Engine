@@ -1,0 +1,30 @@
+# Copia a terraform.tfvars (ignorado por git) y ajusta. Todo es opcional: los defaults funcionan.
+#   cp terraform.tfvars.example terraform.tfvars
+
+# Suscripción: si se omite se usa ARM_SUBSCRIPTION_ID (azure-up.sh la toma de `az account show`).
+# subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Prefijo de nombres (2–12 minúsculas/dígitos). Cámbialo si otra persona despliega en la misma suscripción.
+prefix = "boletos"
+
+# Región. Si mexicocentral falla (servicio no disponible o política "Allowed locations" de
+# Azure for Students), usa "southcentralus" o "eastus".
+location = "mexicocentral"
+# Solo PostgreSQL en otra región (si Flexible Server está restringido en la principal):
+# postgres_location = "southcentralus"
+
+# Día de la demo: todas las apps con 1 réplica mínima (sin arranques en frío).
+always_on = false
+
+# Usuarios iniciales (las contraseñas se generan y quedan en Key Vault / terraform output).
+admin_email = "admin@boletos.mx"
+staff_email = "staff@boletos.mx"
+
+# Stripe en modo test (opcional; sin llave secreta M3 usa el modo simulado).
+# stripe_secret_key      = "sk_test_..."
+# stripe_publishable_key = "pk_test_..."
+# stripe_webhook_secret  = "whsec_..."
+
+# Object IDs extra con acceso a los secretos (p. ej. compañeros o el service principal de CI):
+#   az ad signed-in-user show --query id -o tsv
+# kv_secret_officer_ids = ["00000000-0000-0000-0000-000000000000"]

@@ -1,0 +1,12 @@
+{
+  "rootSha256": "88362ee9afaff6d30ab13a896b39f8fe0f0b8809df61de354fe395bdd5490ceb",
+  "rogueRootSha256": "864130e8587ad513d870abcfa4e70cec1395cb44c12b7ebd593adc4e90de4cbb",
+  "leafSerial": "4a8f12c90e1b",
+  "leafJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "9JRBOAob1D_4OHY2YTSx7VxGdYfwEvyOlTN0-4iq7Zw",
+    "y": "MBi0HeRDA7a4ZaRvP_BPQzVh4sZ5SFPa8gNi3CfxgRE"
+  },
+  "nota": "PKI de PRUEBA generada por generar-fixtures.py; v\u00e1lida 2026-01-01..2036-01-01"
+}

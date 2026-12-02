@@ -1,0 +1,16 @@
+[project]
+name = "boletos-common"
+version = "1.0.0"
+description = "Librería compartida de los microservicios del Sistema Seguro de Boletos"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115", "uvicorn[standard]>=0.30", "sqlalchemy>=2.0", "psycopg[binary]>=3.2",
+  "httpx>=0.27", "cryptography>=43", "PyJWT[crypto]>=2.9", "pydantic[email]>=2.8",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["boletos_common"]

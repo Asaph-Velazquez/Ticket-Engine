@@ -1,0 +1,10 @@
+-r requirements.txt
+pytest>=8.2
+pytest-cov>=5.0
+ruff>=0.6
+mypy>=1.11
+bandit>=1.7
+pip-audit>=2.7
+schemathesis>=3.30
+pyyaml>=6.0
+types-PyYAML>=6.0

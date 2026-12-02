@@ -1,0 +1,4 @@
+.env
+node_modules/
+# Store local con la llave privada PKI de M6: se genera al arrancar y nunca se versiona.
+data/ledger_store.json

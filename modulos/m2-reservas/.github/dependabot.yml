@@ -1,0 +1,32 @@
+# Dependabot: avisa de dependencias con vulnerabilidades y propone actualizaciones.
+# Las menores y parches se agrupan en un solo PR por ecosistema para no llenar el repo de PRs.
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directories: ["/common", "/services/*"]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      python-menores: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      npm-menores: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: ["/docker", "/gateway"]
+    schedule: { interval: weekly, day: monday }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      acciones: { patterns: ["*"] }
+
+  - package-ecosystem: terraform
+    directory: /infra/terraform
+    schedule: { interval: monthly }

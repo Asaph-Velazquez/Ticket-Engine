@@ -54,5 +54,44 @@ data class WalletTicket(
     val titular: String,
     val status: String,
     /** JWS ES256 completo; la Wallet lo verifica con publicKeyJwk. */
-    val signatureECDSA: String
+    val signatureECDSA: String,
+    /**
+     * Clave del QR dinámico (base64url, 32 bytes). Solo se entrega al titular autenticado con
+     * su JWT del Módulo 1 (`/api/wallet/me/tickets`); en la ruta de servicio se omite.
+     */
+    @field:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val skSession: String? = null
+)
+
+/** Padrón que consume el validador de puertas (Módulo 6). */
+data class ValidatorFeed(
+    val items: List<ValidatorTicket>,
+    val total: Long,
+    val limit: Int,
+    val offset: Int,
+    val publicKeyJwk: Map<String, Any>
+)
+
+data class ValidatorTicket(
+    val ticketId: String,
+    val eventId: String,
+    val eventName: String,
+    val venue: String,
+    val seatId: String,
+    val buyerId: String,
+    val eventStartsAt: java.time.Instant,
+    val eventEndsAt: java.time.Instant,
+    val issuedAt: java.time.Instant,
+    /**
+     * ISSUED, o USED cuando algún validador (Módulo 6) ya reportó el ingreso con
+     * `POST /api/validator/tickets/{ticketId}/entries`. El consumo único en puerta sigue siendo de M6.
+     */
+    val status: String,
+    /** JWS ES256 original del boleto. */
+    val token: String,
+    val skSession: String,
+    /** Fecha del ingreso reportado; null mientras no haya ingreso. */
+    val usedAt: java.time.Instant? = null,
+    /** Puerta del ingreso reportado; null mientras no haya ingreso. */
+    val usedGate: String? = null
 )

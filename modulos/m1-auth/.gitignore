@@ -1,0 +1,32 @@
+# Secretos
+.env
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+
+# Ceremonia de llaves: nunca a Git
+ceremony-out/
+
+# Node (middleware TS)
+node_modules/
+
+# Excepción: llave PÚBLICA de vectores de prueba (JO-01)
+!tests/vectors/test_key_p256.pem

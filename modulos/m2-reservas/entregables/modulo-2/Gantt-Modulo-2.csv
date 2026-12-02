@@ -1,0 +1,23 @@
+﻿Actividad,Inicio,Fin,Responsable(s),Avance
+"Arquitectura del módulo y contratos con M3, M4 y M6",2026-10-27,2026-11-03,Tech Lead & Arquitecto de Software,100%
+Modelo de amenazas y política criptográfica del módulo,2026-10-28,2026-11-03,Cripto & Security Engineer,100%
+"Modelo de datos EVENTO, ZONA y ASIENTO",2026-10-29,2026-11-03,Backend Developer A,100%
+Diseño del mapa interactivo del auditorio,2026-10-29,2026-11-03,Frontend / UI Developer,100%
+"Administración de eventos y cartelera (RF-41, RF-42)",2026-11-04,2026-11-11,Backend Developer A,100%
+Bloqueo atómico de asientos en Redis (RF-44),2026-11-09,2026-11-16,"Backend Developer A, Cripto & Security Engineer",100%
+lock_token HMAC y verificación para M3 y M4 (RF-45),2026-11-12,2026-11-18,"Cripto & Security Engineer, Backend Developer B",100%
+"Mapa firmado y WebSocket en tiempo real (RF-46, RF-47)",2026-11-16,2026-11-23,"Backend Developer B, Cripto & Security Engineer",100%
+Liberación automática y sincronización con pagos (RF-48),2026-11-18,2026-11-24,Backend Developer B,100%
+Mapa interactivo en la interfaz (RF-43),2026-11-09,2026-11-24,Frontend / UI Developer,100%
+Pruebas unitarias y de concurrencia,2026-11-11,2026-11-25,"QA, DevOps & Integration Engineer",100%
+Pipeline de CI y contenedores,2026-11-18,2026-11-25,"QA, DevOps & Integration Engineer",100%
+"Acordar contrato de API con los Tech Leads de M3, M4 y M6",2026-11-25,2026-11-27,Tech Lead & Arquitecto de Software,0%
+Integración con los módulos de los otros equipos,2026-11-30,2026-12-04,"Backend Developer B, Tech Lead & Arquitecto de Software",0%
+Despliegue en Azure y prueba de destrucción y recreación,2026-11-30,2026-12-02,"QA, DevOps & Integration Engineer",0%
+Prueba con Stripe Sandbox real (llaves de prueba),2026-12-01,2026-12-02,Backend Developer B,0%
+Pruebas de punta a punta y de carga,2026-12-02,2026-12-04,"QA, DevOps & Integration Engineer",0%
+RNF y casos de uso en el documento del proyecto (amarillo),2026-11-25,2026-11-27,"Tech Lead & Arquitecto de Software, Cripto & Security Engineer",50%
+Diagramas de arquitectura y de base de datos,2026-11-25,2026-11-27,"Tech Lead & Arquitecto de Software, Backend Developer A",50%
+Preparar presentación y ensayo,2026-12-02,2026-12-04,"Frontend / UI Developer, Tech Lead & Arquitecto de Software",0%
+Revisión del módulo,2026-12-07,2026-12-07,"Tech Lead & Arquitecto de Software, Cripto & Security Engineer, Backend Developer A, Backend Developer B, Frontend / UI Developer, QA, DevOps & Integration Engineer",0%
+Presentación ante jurado,2026-12-08,2026-12-08,"Tech Lead & Arquitecto de Software, Cripto & Security Engineer, Backend Developer A, Backend Developer B, Frontend / UI Developer, QA, DevOps & Integration Engineer",0%

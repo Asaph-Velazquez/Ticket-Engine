@@ -109,3 +109,32 @@ público, restauración PEM, JSON/base64 malformados y uso concurrente.
 Resultado realizado: **13 pruebas aprobadas**, `BUILD SUCCESSFUL` dentro del
 contenedor Gradle. No se instalaron ni ejecutaron herramientas de lenguaje en
 el host. `git diff --check` también pasó.
+
+## Certificado de la PKI del Módulo 1 (integración, punto 4)
+
+La llave P-256 de M4 **no cambia**: el Módulo 1 la certifica. El servicio de una sola ejecución
+`m4-pki-enroll` (`docker-compose.sistema.yml`, script `integracion/scripts/m4-pki-enroll.py`, imagen de M1)
+lee `/keys/private.pem` en solo lectura, genera un CSR PKCS#10 (CN `m4-tickets`), lo envía a
+`POST /pki/csr` de M1 con el perfil `event-signing` como administrador y guarda en el volumen `m4_pki`
+`certificate.pem`, `ca-chain.pem` (intermedia de Eventos + raíz de la TTP), `root-sha256` y
+`enrollment.json`. Es idempotente, renueva 30 días antes del vencimiento, no vuelve a enrolar un
+certificado revocado sin `M4_PKI_FORCE=1` y, si M1 no responde, termina sin error.
+
+M4 monta ese volumen en `/run/pki:ro` (`TICKET_PKI_CERTIFICATE`, `TICKET_PKI_CHAIN`). `CertificateChainService`
+lo carga al arrancar y cuando cambian los archivos (revisión cada 10 s, sin reiniciar), y lo rechaza si no
+es de la llave de firma, si es de CA, si le falta `digitalSignature` o el EKU `1.3.6.1.4.1.55555.1.1`, o si
+ninguna CA de la cadena lo firmó. Sin certificado aceptado M4 firma igual que antes y lo registra.
+
+| Ruta pública | Contenido |
+|---|---|
+| `GET /.well-known/jwks.json` | la JWK con `x5c` (hoja, intermedia, raíz) y `x5t#S256` cuando hay certificado |
+| `GET /pki/chain` | JSON: estado, serie, vigencia, huellas, PEM, `x5c` y revocación conocida (404 sin enrolar, 503 rechazado) |
+| `GET /pki/chain.pem` | `application/pem-certificate-chain` |
+| `GET /pki/crl` | CRL de M1 reenviada (`TICKET_PKI_CRL_URL`), solo las que firma una CA de la cadena |
+
+Los verificadores fijan la **raíz por huella SHA-256** y comprueban firma de cada eslabón, BasicConstraints,
+KeyUsage, EKU de firma de eventos, vigencias, CRL vigente y número de serie no revocado, además de que la
+llave certificada sea la del JWS: M6 en `src/m4Pki.js` (ancla `M6_PKI_ROOT_SHA256[_FILE]`, CRL directa de
+M1, boletos FAKE si falla) y la Wallet en `src/js/pki-cadena.js` + `pki-m4.js` (ancla
+`window.WALLET_ENV.pkiRootSha256`, boleto INVALIDO con el motivo si falla).
+Pruebas: `CertificateChainServiceTest` y `PkiRoutesEndToEndTest` (PKI de prueba en memoria, `TestPki`).

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Boletera — Sistema integrado</title>
+  <style>
+    :root { color-scheme: light dark; --fg:#111; --muted:#555; --line:#ddd; --bg:#fafafa; --accent:#0b5fff; }
+    @media (prefers-color-scheme: dark) { :root { --fg:#eee; --muted:#aaa; --line:#333; --bg:#111; --accent:#6ea0ff; } }
+    body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+    main { max-width: 760px; margin: 48px auto; padding: 0 20px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    p.lead { color: var(--muted); margin: 0 0 28px; }
+    ol { padding-left: 1.2rem; }
+    li { margin: 0 0 14px; }
+    a { color: var(--accent); }
+    code { font-size: .9em; }
+    table { border-collapse: collapse; width: 100%; margin-top: 28px; font-size: .92rem; }
+    td, th { border-top: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Boletera — sistema integrado</h1>
+  <p class="lead">Los seis módulos en un solo despliegue local.</p>
+  <ol>
+    <li><a href="/checkout">Comprar un boleto</a> — M3: regístrate o inicia sesión (cuenta de M1), elige un asiento de la cartelera de M2 (se bloquea 10 min) y paga con la pasarela simulada. M4 emite el boleto y M2 marca el asiento como vendido.</li>
+    <li><a href="/wallet/">Abrir la Wallet</a> — M5: con la misma cuenta descarga tus boletos de M4, verifica el JWS ES256 y muestra el QR dinámico (15 s).</li>
+    <li><a href="http://localhost:4000" target="_blank" rel="noopener">Validador de puertas</a> — M6: se sincroniza con M4 cada 10 s; escanea o pega el texto del QR para validarlo.</li>
+  </ol>
+  <table>
+    <tr><th>Servicio</th><th>Dirección</th></tr>
+    <tr><td>M1 · Panel de administración</td><td><a href="http://localhost:8000/ui/">localhost:8000/ui</a> (admin@example.com, contraseña en <code>.secrets/sistema/m1-admin-password</code>)</td></tr>
+    <tr><td>M4 · Panel del Ticket Engine</td><td><a href="http://localhost:8085">localhost:8085</a> (token en <code>.secrets/admin-token</code>)</td></tr>
+    <tr><td>M4 · API</td><td><a href="http://localhost:8084/actuator/health">localhost:8084</a></td></tr>
+    <tr><td>M6 · Validador</td><td><a href="http://localhost:4000">localhost:4000</a></td></tr>
+  </table>
+</main>
+</body>
+</html>

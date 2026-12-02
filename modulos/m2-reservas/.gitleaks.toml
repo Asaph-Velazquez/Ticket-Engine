@@ -1,0 +1,26 @@
+# gitleaks: reglas por defecto + excepciones revisadas una por una.
+# Cada excepción es un valor de prueba o el NOMBRE de un secreto, nunca un secreto real.
+# Si agregas una, explica aquí por qué no es un secreto.
+title = "sistema-boletos"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Valores de prueba y nombres de secretos"
+regexTarget = "match"
+paths = [
+  # Vectores de prueba: llaves generadas solo para comparar WebCrypto contra Python.
+  '''^frontend/tests/crypto\.test\.js$''',
+  # Contraseña del usuario de prueba de pytest.
+  '''^services/identity/tests/conftest\.py$''',
+  # client_secret ficticios de Stripe en las pruebas del webhook.
+  '''^services/payments/tests/test_pagos_webhook\.py$''',
+]
+regexes = [
+  # Usuarios demo de local y CI. En Azure las contraseñas son aleatorias (random_password).
+  '''(ADMIN|STAFF)_PASSWORD=(Admin|Staff)-Boletos-2026''',
+  # Terraform: son nombres de secretos de Container Apps, no valores.
+  '''password_secret_name\s*=\s*"acr-password"''',
+  '''REDIS_PASSWORD\s*=\s*"redis-password"''',
+]

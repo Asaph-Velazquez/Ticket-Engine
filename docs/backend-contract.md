@@ -182,6 +182,43 @@ ECDSA puede tener firmas matemáticamente equivalentes; la identidad es `jti` y
 JWS original. La [especificación criptográfica](crypto-specification.md) describe
 canonicalización y formato ES256 sin doble hash.
 
+## Módulo 6 → ingreso en puerta
+
+Tras un `VALID`, el validador informa el ingreso para que el boleto deje de verse
+`ACTIVO` en la Wallet y otras instancias de M6 lo vean usado:
+
+`POST /api/validator/tickets/{ticketId}/entries` con `Authorization: Bearer <ticket.validator-token>`
+(el mismo token del padrón; solo UUID canónico en minúsculas, cualquier otra forma
+de la ruta cae en el control administrativo):
+
+```json
+{ "gateId": "PUERTA-NORTE-01", "scannerId": "SCANNER-EXPO-01", "usedAt": "2030-01-01T19:05:12.345Z" }
+```
+
+- `gateId`, `scannerId`: `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`. `usedAt`: ISO-8601 de texto,
+  se guarda al milisegundo; no más de 300 s en el futuro ni antes de la emisión menos 300 s.
+  JSON estricto como en los webhooks (sin campos desconocidos, duplicados, nulos ni sobrantes).
+- `201` ingreso registrado, `200` el mismo ingreso repetido (devuelve el registro existente).
+  Cuerpo: `{ticketId, gateId, scannerId, usedAt, recordedAt, replayed}`.
+- `404 TICKET_NOT_FOUND`: el boleto no existe. `409 ENTRY_CONFLICT`: ya hay otro ingreso
+  (otra puerta, escáner u hora); M4 conserva el primero. `400 INVALID_REQUEST`, `401 UNAUTHORIZED`.
+
+Efecto en las consultas (la tabla `tickets` no cambia):
+
+- Wallet (`/api/wallet/me/tickets` y `/api/wallet/{buyerId}/tickets`): `status` es `USADO`
+  si hay ingreso (prioridad sobre `VENCIDO`), `ACTIVO` o `VENCIDO` si no. Mismos campos que antes.
+- Padrón del validador (`/api/validator/tickets`): `status` `USED` con `usedAt` y `usedGate`;
+  sin ingreso, `status` `ISSUED` y ambos `null`.
+
+Los ingresos viven en `ticket_entries` ([003-ticket-entries.sql](../DB/migrations/003-ticket-entries.sql)):
+`ticket_id` es llave primaria y llave foránea a `tickets`, con la misma barrera de inmutabilidad
+(triggers contra `UPDATE`/`DELETE`/`TRUNCATE`, rol de la aplicación solo con `SELECT`/`INSERT`).
+La llave primaria serializa reportes simultáneos: exactamente uno registra el ingreso.
+
+En M6 (`src/m4Usage.js`) el aviso va en segundo plano con reintentos y no retrasa la respuesta
+en la puerta. Cada sincronización del padrón reenvía los ingresos locales que M4 aún no marca
+`USED` y marca `USED` localmente los boletos que M4 ya reporta usados (anti-passback entre instancias).
+
 ## Administración y demo
 
 `GET /api/tickets?limit=20&offset=0`, `GET /api/tickets/{ticketId}` y

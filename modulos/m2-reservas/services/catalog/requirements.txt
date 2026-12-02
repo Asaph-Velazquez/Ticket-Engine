@@ -1,0 +1,5 @@
+# Dependencias propias de M2 (además de boletos_common: fastapi, uvicorn[standard], sqlalchemy, psycopg, httpx,
+# cryptography, PyJWT, pydantic)
+redis>=5.0          # bloqueos (SET NX EX + Lua) y pub/sub entre réplicas
+websockets>=12.0    # servidor WebSocket de uvicorn (y cliente en la prueba de humo)
+tzdata>=2024.1      # zona horaria America/Mexico_City en imágenes de contenedor sin /usr/share/zoneinfo

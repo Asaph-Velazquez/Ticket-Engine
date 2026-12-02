@@ -1,0 +1,37 @@
+flowchart LR
+    user["Navegador / escáner<br/>comprador · staff · admin"]
+    stripe["Stripe API<br/>(opcional)"]
+
+    subgraph rg["Grupo de recursos rg-boletos"]
+        subgraph cae["Container Apps Environment · cae-boletos"]
+            gw["gateway<br/>nginx + SPA :8080<br/>HTTPS + X-Gateway-Key"]
+            m1["identity · M1<br/>:8000 · exige llave"]
+            m2["catalog · M2<br/>:8000 · exige llave<br/>+ Redis embebido 127.0.0.1"]
+            m3["payments · M3<br/>:8000 · exige llave"]
+            m4["issuance · M4<br/>:8000 · exige llave"]
+            m5["wallet · M5<br/>:8000 · exige llave"]
+            m6["access · M6<br/>:8000 · exige llave"]
+        end
+        pg[("PostgreSQL Flexible 16<br/>6 bases · TLS obligatorio")]
+        kv[("Key Vault (RBAC)<br/>secretos CONTRATOS §2")]
+        acr[("Container Registry<br/>imágenes boletos-*")]
+        log["Log Analytics"]
+    end
+
+    user -->|"HTTPS · WSS · SSE"| gw
+    gw -->|"/api/auth/ … (por prefijo)<br/>/internal/ → 404"| m1
+    gw --> m2
+    gw --> m3
+    gw --> m4
+    gw --> m5
+    gw --> m6
+    m3 -.->|"/internal/ + X-Internal-Key"| m4
+    m4 -.-> m2
+    m4 -.-> m5
+    m6 -.-> m4
+    m1 & m2 & m3 & m4 & m5 & m6 -->|"sslmode=require"| pg
+    m3 -->|"si hay llave"| stripe
+    tf["Terraform"] -->|"crea secretos"| kv
+    tf -->|"copia el valor a cada app"| cae
+    cae -->|"usuario/contraseña de ACR"| acr
+    cae --> log

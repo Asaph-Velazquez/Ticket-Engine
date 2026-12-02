@@ -73,6 +73,10 @@ services:
         target: ticket.reservation-webhook-secret
       - source: wallet_token
         target: ticket.wallet-token
+      - source: validator_token
+        target: ticket.validator-token
+      - source: qr_session_secret
+        target: ticket.qr-session-secret
     volumes:
       - signing_keys:/run/keys:ro
     ports:
@@ -212,6 +216,10 @@ services:
         target: ticket.reservation-webhook-secret
       - source: wallet_token
         target: ticket.wallet-token
+      - source: validator_token
+        target: ticket.validator-token
+      - source: qr_session_secret
+        target: ticket.qr-session-secret
       - source: postgres_password
         target: test.bootstrap.password
     volumes:
@@ -235,6 +243,10 @@ secrets:
     file: ./.secrets/reservation-hmac-secret
   wallet_token:
     file: ./.secrets/wallet-token
+  validator_token:
+    file: ./.secrets/validator-token
+  qr_session_secret:
+    file: ./.secrets/qr-session-secret
 
 volumes:
   postgres_data:

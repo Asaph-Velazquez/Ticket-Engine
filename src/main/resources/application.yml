@@ -35,3 +35,9 @@ ticket:
   private-key: /run/keys/private.pem
   public-key: /run/keys/public.pem
   demo-enabled: ${TICKET_DEMO_ENABLED:false}
+  # Módulo 1: verificación del access token del titular en /api/wallet/me/tickets.
+  # Vacío = ruta deshabilitada (503). En el sistema integrado: http://m1-auth:8000/.well-known/jwks.json
+  m1:
+    jwks-url: ${TICKET_M1_JWKS_URL:}
+    issuer: ${TICKET_M1_ISSUER:https://auth.boletera.local}
+    audience: ${TICKET_M1_AUDIENCE:boletera-api}

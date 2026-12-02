@@ -1,0 +1,151 @@
+<!--
+OBJETIVO DEL PROYECTO:
+Definir la estructura principal de la aplicación web tipo wallet
+para consultar boletos comprados y visualizar un QR dinámico.
+
+CONTENIDO PREVISTO:
+- Encabezado y navegación de la wallet.
+- Vista de acceso o entrada a la aplicación.
+- Sección "Mis boletos".
+- Vista individual con los datos del evento y asiento.
+- Área de visualización del QR dinámico.
+- Contador visual de 15 segundos.
+- Referencias a las hojas de estilos y scripts de JavaScript.
+
+NOTA:
+Este archivo contendrá la estructura HTML de la interfaz.
+La lógica del QR y las operaciones criptográficas se implementarán
+en módulos JavaScript separados.
+-->
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Wallet Digital - Módulo 5</title>
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="src/img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="src/img/icon.svg">
+  <link rel="stylesheet" href="src/css/styles.css">
+  <!-- Solo existe en el sistema integrado (lo sirve el gateway): URLs de M1 y M4. -->
+  <script src="env.js" onerror="void 0"></script>
+  <script src="src/js/vendor/qrcode.min.js"></script>
+</head>
+<body>
+
+<div class="app-container">
+  <header>Wallet Digital</header>
+
+  <div class="view-content">
+    <!-- PANTALLA 1: LOGIN -->
+    <div id="view-login">
+      <div class="login-icon">
+        <!-- Icono "ticket" de Lucide (lucide.dev) -->
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+      </div>
+      <h2>Iniciar Sesión</h2>
+      <p class="subtitle">Acceso seguro a tus entradas</p>
+
+      <!-- method="post": si el JS no carga, las credenciales nunca terminan en la URL. -->
+      <form id="login-form" method="post" action="#" novalidate>
+        <div class="form-group">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required>
+        </div>
+        <div class="form-group">
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        </div>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button id="login-submit" type="submit" class="btn-primary">Ingresar a mi Wallet</button>
+      </form>
+    </div>
+
+    <!-- PANTALLA 2: MIS BOLETOS -->
+    <div id="view-list" style="display: none;">
+      <div class="session-bar">
+        <span id="session-user"></span>
+        <button id="btn-logout" type="button" class="btn-back">Cerrar sesión</button>
+      </div>
+      <h2 class="section-title">Mis Boletos Activos</h2>
+      <p class="status-msg" id="list-msg">Cargando boletos…</p>
+      <div id="ticket-list"></div>
+    </div>
+
+    <!-- Plantilla de cada boleto: app.js la llena con los boletos descifrados de IndexedDB -->
+    <template id="ticket-template">
+      <div class="ticket-item">
+        <!-- Iconos de Lucide (lucide.dev): hash, user, calendar, armchair -->
+        <div class="ticket-head">
+          <h3 data-field="name"></h3>
+          <p><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg> Fecha: <strong data-field="date"></strong></p>
+        </div>
+
+        <div class="ticket-body">
+          <p><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></svg> TicketID: <strong data-field="ticketId"></strong></p>
+          <p><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg> Asiento: <strong data-field="seat"></strong></p>
+          <p class="span-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Titular: <strong data-field="holder"></strong></p>
+        </div>
+
+        <!-- Línea de corte entre el boleto y el talón -->
+        <div class="ticket-cut"></div>
+
+        <div class="ticket-stub">
+          <button class="btn-primary btn-ticket">Mostrar QR Dinámico</button>
+        </div>
+      </div>
+    </template>
+
+    <!-- PANTALLA 3: DETALLE Y QR -->
+    <div id="view-detail" style="display: none;">
+      <button class="btn-back" id="btn-back">← Volver</button>
+      <div class="clear-fix"></div>
+
+      <!-- Boleto completo: datos arriba, línea de corte y talón con el QR -->
+      <div class="ticket-pass">
+        <div class="ticket-head">
+          <span class="badge badge-pending" id="detail-badge">Verificando firma…</span>
+          <h2 class="ticket-title" id="detail-name"></h2>
+          <p class="ticket-info">TicketID: <span id="detail-id"></span></p>
+          <p class="ticket-info">Titular: <span id="detail-holder"></span></p>
+          <p class="ticket-info">Fecha: <span id="detail-date"></span> • Asiento: <span id="detail-seat"></span></p>
+        </div>
+
+        <div class="ticket-cut"></div>
+
+        <div class="ticket-stub">
+          <p class="status-msg" id="detail-msg" hidden></p>
+
+          <div class="qr-card" id="qr-card" hidden>
+            <div id="qrcode"></div>
+          </div>
+
+          <div class="timer-container" id="timer-container" hidden>
+            <p>El QR se actualiza en: <strong id="timer-sec">15</strong>s</p>
+            <div class="progress-bar">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modulos ES: abrir con un servidor local (no con file://) -->
+<script type="module" src="src/js/app.js"></script>
+<script type="module" src="src/js/login.js"></script>
+<script>
+  // Service worker: permite abrir la wallet sin conexión (requiere https o localhost)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch((err) => {
+        console.error('No se pudo registrar el service worker:', err);
+      });
+    });
+  }
+</script>
+</body>
+</html>

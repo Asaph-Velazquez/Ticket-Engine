@@ -1,0 +1,263 @@
+﻿<!--
+OBJETIVO DEL PROYECTO:
+Definir la estructura principal de la aplicación web tipo wallet
+para consultar boletos comprados y visualizar un QR dinámico.
+
+CONTENIDO PREVISTO:
+- Encabezado y navegación de la wallet.
+- Vista de acceso o entrada a la aplicación.
+- Sección "Mis boletos".
+- Vista individual con los datos del evento y asiento.
+- Área de visualización del QR dinámico.
+- Contador visual de 15 segundos.
+- Referencias a las hojas de estilos y scripts de JavaScript.
+
+NOTA:
+Este archivo contendrá la estructura HTML de la interfaz.
+La lógica del QR y las operaciones criptográficas se implementarán
+en módulos JavaScript separados.
+-->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Módulo 5: Wallet Web y QR Dinámico - Paloma Herrera Cid</title>
+    <!-- Librería para renderizar códigos QR -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --accent-green: #10b981;
+            --accent-lilac: #c084fc;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        
+        .smartphone-container {
+            width: 100%; max-width: 412px; height: 847px; background: var(--bg-color);
+            border: 12px solid #334155; border-radius: 40px; display: flex; flex-direction: column;
+            overflow: hidden; position: relative; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+        }
+        
+        .screen-header { background: #1e293b; padding: 20px; text-align: center; border-bottom: 1px solid #334155; }
+        .screen-header h1 { font-size: 1.1rem; color: var(--accent-lilac); font-weight: 600; }
+        .screen-header p { font-size: 0.8rem; color: var(--text-muted); }
+
+        .app-body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        
+        .view { display: none; flex-direction: column; gap: 15px; animation: fadeIn 0.3s ease-in-out; }
+        .view.active { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        .btn { background: linear-gradient(135deg, var(--accent-green), #059669); color: white; border: none; padding: 12px 20px; border-radius: 12px; font-weight: 600; cursor: pointer; transition: transform 0.1s; text-align: center; }
+        .btn:active { transform: scale(0.98); }
+        .btn-secondary { background: #334155; color: var(--text-main); }
+
+        .ticket-card { background: var(--card-bg); border: 1px solid #334155; border-radius: 16px; padding: 16px; cursor: pointer; transition: border-color 0.2s; }
+        .ticket-card:hover { border-color: var(--accent-green); }
+        .ticket-card h3 { font-size: 1rem; margin-bottom: 6px; color: var(--text-main); }
+        .ticket-card p { font-size: 0.850rem; color: var(--text-muted); margin-bottom: 3px; }
+
+        .badge { display: inline-block; background: rgba(16, 185, 129, 0.15); color: var(--accent-green); padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; margin-top: 8px; }
+
+        /* QR & Anticapture styling */
+        .qr-box { background: white; padding: 20px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+        #qrcode canvas { display: block; }
+        
+        .anticapture-sweep {
+            position: absolute; top: 0; left: 0; width: 100%; height: 4px;
+            background: linear-gradient(90deg, transparent, var(--accent-lilac), transparent);
+            animation: sweep 2s infinite linear;
+        }
+        @keyframes sweep { 0% { top: 0%; } 100% { top: 100%; } }
+
+        .timer-container { display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 12px 16px; border-radius: 12px; font-size: 0.9rem; }
+        .timer-bar-bg { width: 100%; height: 6px; background: #334155; border-radius: 3px; overflow: hidden; margin-top: 8px; }
+        .timer-bar-fill { width: 100%; height: 100%; background: var(--accent-green); transition: width 1s linear; }
+
+        .api-panel { background: #111827; border: 1px dashed var(--accent-lilac); padding: 12px; border-radius: 10px; font-size: 0.75rem; color: var(--text-muted); }
+    </style>
+</head>
+<body>
+
+<div class="smartphone-container">
+    <div class="screen-header">
+        <h1>Módulo 5: Wallet Web</h1>
+        <p>Responsable: Paloma Herrera Cid (APIs)</p>
+    </div>
+
+    <div class="app-body">
+        
+        <!-- VISTA 1: LOGIN / INICIO -->
+        <div id="view-login" class="view active">
+            <div style="text-align: center; margin-top: 40px;">
+                <h2 style="color: var(--accent-green); margin-bottom: 10px;">¡Bienvenida, Paloma!</h2>
+                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 30px;">Recepción de boletos y almacenamiento cifrado (AES-GCM).</p>
+                <button class="btn" onclick="recibirYProtegerBoletos()">📥 Sincronizar (Módulo 4)</button>
+            </div>
+            <div class="api-panel" style="margin-top: 30px;">
+                <strong>Integración Activa:</strong><br>
+                - API Mock (Paloma)<br>
+                - Storage AES-GCM IndexedDB (Francisco)
+            </div>
+        </div>
+
+        <!-- VISTA 2: MIS BOLETOS -->
+        <div id="view-tickets" class="view">
+            <h3 style="font-size: 0.95rem; color: var(--text-muted);">Boletos Disponibles (Cifrados localmente)</h3>
+            <div id="ticket-list-container">
+                <!-- Se inyecta dinámicamente -->
+            </div>
+            <button class="btn btn-secondary" onclick="irAVista('view-login')">Cerrar Sesión</button>
+        </div>
+
+        <!-- VISTA 3: DETALLE Y QR DINÁMICO -->
+        <div id="view-detail" class="view">
+            <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem; width: fit-content;" onclick="irAVista('view-tickets')">← Volver</button>
+            
+            <div class="ticket-card" style="cursor: default;">
+                <h3 id="det-evento">Concierto de prueba</h3>
+                <p><strong>TicketID:</strong> <span id="det-id">BOL-001</span></p>
+                <p><strong>Fecha:</strong> <span id="det-fecha">10/11/2026</span> | <strong>Asiento:</strong> <span id="det-asiento">A12</span></p>
+                <span class="badge">✓ Cifrado AES-GCM y Firma Verificada</span>
+            </div>
+
+            <!-- Contenedor del Código QR Dinámico -->
+            <div class="qr-box">
+                <div class="anticapture-sweep"></div>
+                <div id="qrcode"></div>
+            </div>
+
+            <!-- Temporizador 15 Segundos -->
+            <div class="timer-container">
+                <span>Renovando QR en:</span>
+                <strong id="countdown-seconds" style="color: var(--accent-green);">15s</strong>
+            </div>
+            <div class="timer-bar-bg">
+                <div id="timer-bar" class="timer-bar-fill"></div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- Importación de módulos como type="module" para usar import/export -->
+<script type="module">
+    import { saveTickets, listTickets } from "./src/js/storage.js";
+
+    let boletoActual = null;
+    let qrInterval = null;
+    let countdownInterval = null;
+
+    window.irAVista = function(vistaId) {
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        document.getElementById(vistaId).classList.add('active');
+        if(vistaId !== 'view-detail') detenerQrTimer();
+    }
+
+    // Mecanismo de recepción y cifrado local mediante el storage.js de Francisco
+    window.recibirYProtegerBoletos = async function() {
+        console.log("[Módulo 5] Solicitando boletos de prueba (Módulo 4)...");
+        
+        const boletosMocks = [
+            {
+                ticketId: "BOL-001",
+                event: "Concierto de prueba",
+                date: "10/11/2026",
+                seat: "A12",
+                titular: "Usuario de prueba",
+                status: "ACTIVO",
+                skSession: "SK_SESSION_TEST_12345",
+                signatureECDSA: "MEYCIQDx...mock_ecdsa_signature...=="
+            }
+        ];
+
+        try {
+            // Guardamos usando la función segura de Francisco (Cifrado AES-GCM en IndexedDB)
+            await saveTickets(boletosMocks, { syncedAt: Date.now() });
+            console.log("[Módulo 5] ¡Boletos guardados y cifrados exitosamente en IndexedDB!");
+            
+            // Consultamos los boletos guardados para mostrarlos
+            const boletosGuardados = await listTickets({ decrypt: true });
+            renderizarListaBoletos(boletosGuardados);
+            
+            irAVista('view-tickets');
+        } catch (error) {
+            console.error("[Error de Almacenamiento]:", error);
+            alert("Error al guardar de forma cifrada los boletos.");
+        }
+    }
+
+    function renderizarListaBoletos(boletos) {
+        const container = document.getElementById('ticket-list-container');
+        container.innerHTML = "";
+        
+        boletos.forEach(ticket => {
+            container.innerHTML += `
+                <div class="ticket-card" onclick='abrirDetalleBoleto(${JSON.stringify(ticket)})'>
+                    <h3>🎫 ${ticket.event || "Boleto Oficial"}</h3>
+                    <p>ID: ${ticket.ticketId} | Asiento: ${ticket.seat || "N/A"}</p>
+                    <p>Estado: <strong>${ticket.status}</strong></p>
+                    <span class="badge">Almacenado de forma segura</span>
+                </div>
+            `;
+        });
+    }
+
+    window.abrirDetalleBoleto = function(ticket) {
+        boletoActual = ticket;
+        document.getElementById('det-evento').innerText = ticket.event || "Concierto de prueba";
+        document.getElementById('det-id').innerText = ticket.ticketId;
+        document.getElementById('det-fecha').innerText = ticket.date || "10/11/2026";
+        document.getElementById('det-asiento').innerText = ticket.seat || "A12";
+
+        irAVista('view-detail');
+        iniciarQrDinamico();
+    }
+
+    function iniciarQrDinamico() {
+        detenerQrTimer();
+        
+        let timeLeft = 15;
+        const qrContainer = document.getElementById("qrcode");
+        
+        function generarPayloadYMostrar() {
+            qrContainer.innerHTML = "";
+            const timeBucket = Math.floor(Date.now() / 15000);
+            const payloadSimulado = `${boletoActual.ticketId}:${timeBucket}:${boletoActual.skSession || 'SK_TEST'}`;
+            
+            new QRCode(qrContainer, {
+                text: payloadSimulado,
+                width: 180,
+                height: 180,
+                colorDark: "#0f172a",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.H
+            });
+        }
+
+        generarPayloadYMostrar();
+
+        countdownInterval = setInterval(() => {
+            timeLeft--;
+            document.getElementById("countdown-seconds").innerText = timeLeft + "s";
+            document.getElementById("timer-bar").style.width = (timeLeft / 15 * 100) + "%";
+
+            if (timeLeft <= 0) {
+                timeLeft = 15;
+                generarPayloadYMostrar();
+            }
+        }, 1000);
+    }
+
+    function detenerQrTimer() {
+        if (countdownInterval) clearInterval(countdownInterval);
+    }
+</script>
+
+</body>
+</html>

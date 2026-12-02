@@ -16,6 +16,7 @@ tags:
   - name: Administración
   - name: Verificación
   - name: Wallet
+  - name: Validador
 paths:
   /webhooks/payments/confirmed:
     post:
@@ -109,6 +110,68 @@ paths:
                 $ref: '#/components/schemas/WalletResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/validator/tickets/{ticketId}/entries:
+    post:
+      tags: [Validador]
+      operationId: recordTicketEntry
+      summary: Ingreso en puerta reportado por el validador (Módulo 6)
+      description: >-
+        Exige el Bearer del validador (ticket.validator-token). Registra a lo sumo un ingreso por
+        boleto en la tabla inmutable ticket_entries. Repetir el mismo ingreso (gateId, scannerId y
+        usedAt al milisegundo) devuelve el registro existente con 200; uno distinto devuelve 409.
+        Con ingreso, la Wallet muestra status USADO y el padrón del validador status USED.
+        usedAt no puede estar más de 300 s en el futuro ni antes de la emisión (menos 300 s).
+        Solo se acepta el UUID canónico en minúsculas; cualquier otra forma de la ruta exige el Bearer administrativo.
+      security:
+        - validatorBearer: []
+      parameters:
+        - in: path
+          name: ticketId
+          required: true
+          schema: {type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketEntryRequest'
+            example:
+              gateId: PUERTA-NORTE-01
+              scannerId: SCANNER-EXPO-01
+              usedAt: '2030-01-01T19:05:12.345Z'
+      responses:
+        '201':
+          description: Ingreso registrado (replayed=false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketEntryResult'
+        '200':
+          description: El mismo ingreso ya estaba registrado (replayed=true)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketEntryResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: TICKET_NOT_FOUND — el boleto no existe en el Módulo 4
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: ENTRY_CONFLICT — el boleto ya registró un ingreso diferente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         default:
           $ref: '#/components/responses/Error'
   /api/tickets:
@@ -384,6 +447,11 @@ components:
       scheme: bearer
       bearerFormat: opaque
       description: Token de servicio del Módulo 5, distinto del administrativo.
+    validatorBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Token de servicio del validador (Módulo 6), distinto del administrativo y del de la Wallet.
   requestBodies:
     PaymentConfirmed:
       required: true
@@ -490,6 +558,24 @@ components:
       type: string
       pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'
       maxLength: 64
+    TicketEntryRequest:
+      type: object
+      additionalProperties: false
+      required: [gateId, scannerId, usedAt]
+      properties:
+        gateId: {$ref: '#/components/schemas/ExternalId'}
+        scannerId: {$ref: '#/components/schemas/ExternalId'}
+        usedAt: {type: string, format: date-time, description: Hora del ingreso según M6; se guarda al milisegundo.}
+    TicketEntryResult:
+      type: object
+      required: [ticketId, gateId, scannerId, usedAt, recordedAt, replayed]
+      properties:
+        ticketId: {type: string, format: uuid}
+        gateId: {type: string}
+        scannerId: {type: string}
+        usedAt: {type: string, format: date-time}
+        recordedAt: {type: string, format: date-time, description: Hora en que M4 registró el primer reporte.}
+        replayed: {type: boolean}
     PaymentConfirmedMessage:
       type: object
       additionalProperties: false
@@ -569,7 +655,7 @@ components:
               date: {type: string, example: 01/01/2030, description: dd/MM/yyyy en America/Mexico_City.}
               seat: {type: string, example: A-12}
               titular: {type: string, example: usr_102938, description: buyerId del Módulo 3.}
-              status: {type: string, enum: [ACTIVO, VENCIDO]}
+              status: {type: string, enum: [ACTIVO, VENCIDO, USADO], description: USADO cuando el Módulo 6 reportó el ingreso; tiene prioridad sobre VENCIDO.}
               signatureECDSA: {type: string, description: JWS compacto ES256 completo.}
         publicKeyJwk:
           type: object

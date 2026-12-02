@@ -1,0 +1,1025 @@
+% Reporte técnico: Módulo 2 dentro del Sistema Seguro de Emisión y Validación de Boletos Digitales
+% Compilar con: latexmk -xelatex reporte-modulo-2.tex
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[spanish,es-tabla,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage{amsmath}
+\usepackage{mathspec}
+\setmainfont{TeX Gyre Pagella}
+\setmathsfont(Digits,Latin,Greek){TeX Gyre Pagella}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=0.8]
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.6cm,right=2.6cm,headheight=15pt]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,tabularx,array,multirow}
+\usepackage[table]{xcolor}
+\usepackage{caption,subcaption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{amarillo}{HTML}{FFF5C4}
+\definecolor{gris}{HTML}{F4F4F4}
+\definecolor{tinta}{HTML}{222222}
+
+\hypersetup{pdftitle={Módulo 2: Cartelera, mapa de asientos y bloqueo temporal},
+            pdfsubject={Sistema Seguro de Emisión y Validación de Boletos Digitales},
+            pdfauthor={Equipo del Módulo 2, ESCOM-IPN}}
+
+\captionsetup{font=small,labelfont=bf,labelsep=period,justification=centering}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.25}
+\setlist{itemsep=0.15em,topsep=0.3em}
+
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries}{\thesubsubsection}{0.8em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape Sistema Seguro de Emisión y Validación de Boletos Digitales}
+\fancyhead[R]{\small\itshape Módulo 2}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+        frame=single,framerule=0.4pt,rulecolor=\color{black!25},backgroundcolor=\color{gris},
+        xleftmargin=0.6em,xrightmargin=0.6em,aboveskip=0.8em,belowskip=0.8em,showstringspaces=false,
+        extendedchars=true,upquote=true}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ------------------------------------------------------------------ portada
+\pagenumbering{alph}
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+{\large Instituto Politécnico Nacional\par}
+\vspace{0.2em}
+{\large Escuela Superior de Cómputo\par}
+\vspace{0.6em}
+{\normalsize Criptografía\par}
+\vspace{4.5cm}
+{\LARGE\bfseries Sistema Seguro de Emisión y Validación\\[0.2em] de Boletos Digitales\par}
+\vspace{1.4em}
+{\Large Módulo 2: Cartelera, mapa de asientos y bloqueo temporal\par}
+\vspace{0.8em}
+{\large Reporte técnico del módulo y del sistema integrado\par}
+\vspace{3.2cm}
+\begin{tabular}{L{6.6cm} L{6.2cm}}
+\toprule
+\textbf{Rol} & \textbf{Integrante} \\
+\midrule
+Tech Lead y Arquitecto de Software & \\
+Cripto \& Security Engineer & \\
+Backend Developer A & \\
+Backend Developer B & \\
+Frontend / UI Developer & \\
+QA, DevOps \& Integration Engineer & \\
+\bottomrule
+\end{tabular}
+\vfill
+{\large Ciudad de México, noviembre de 2026\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\setcounter{tocdepth}{2}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+% ------------------------------------------------------------------ 1
+\section{Introducción}
+
+El proyecto integrador de la materia consiste en un sistema para vender y controlar el acceso a las funciones
+del auditorio de ESCOM. El sistema se divide en seis módulos, cada uno a cargo de un equipo, y la seguridad de
+todo el recorrido descansa en criptografía estándar: contraseñas con Argon2id, sesiones con JWT firmados con
+ECDSA, una infraestructura de llave pública propia, un canal de pago cifrado con ECDH y AES-GCM, boletos
+firmados como JWS y un código QR que cambia cada 15 segundos.
+
+A nuestro equipo le corresponde el Módulo 2, que administra la cartelera, dibuja el mapa del auditorio en
+tiempo real y aparta los asientos mientras el comprador paga. Es el módulo donde el sistema tiene más
+concurrencia: muchas personas pueden intentar el mismo asiento al mismo tiempo, y un error ahí se convierte en
+dos boletos para un solo lugar.
+
+Este reporte describe el Módulo 2 con detalle (requerimientos, arquitectura, modelo de datos, diseño
+criptográfico, manejo de concurrencia, pruebas y mediciones) y, para dar contexto, el funcionamiento de los
+otros cinco módulos con los que se integra, la infraestructura de despliegue en Azure y las pruebas del sistema
+completo. Todo lo que se describe está implementado en el repositorio del proyecto; cuando algo quedó
+pendiente, se indica en la sección~\ref{sec:limitaciones}.
+
+% ------------------------------------------------------------------ 2
+\section{Visión general del sistema}
+
+\subsection{Módulos y responsabilidades}
+
+Cada módulo es un microservicio independiente con su propia base de datos. Se comunican por HTTP dentro de una
+red privada y solo un gateway queda expuesto a internet. La tabla~\ref{tab:modulos} resume qué hace cada uno y
+qué primitivas criptográficas usa.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Módulos del sistema.}
+\label{tab:modulos}
+\begin{tabularx}{\textwidth}{L{1.1cm} L{3.4cm} Y L{1.6cm}}
+\toprule
+\textbf{Módulo} & \textbf{Responsabilidad} & \textbf{Mecanismos principales} & \textbf{RF} \\
+\midrule
+M1 & Identidad, sesiones y PKI & Argon2id, JWT ES256, refresh rotativo, CA raíz y tres intermedias ECDSA P-256, CSR, CRL & RF-01 a 18 \\
+\rowcolor{amarillo}
+M2 & Cartelera, asientos y bloqueo & Redis \code{SET NX EX} con script Lua, \code{lock_token} con HMAC-SHA256, WebSocket firmado con llaves derivadas por HKDF & RF-41 a 48 \\
+M3 & Pagos & ECDH P-256, HKDF-SHA256, AES-256-GCM, Stripe Sandbox, webhook con HMAC & RF-26 a 33 \\
+M4 & Emisión de boletos & JSON canónico, SHA-256, JWS ES256 con llave certificada por la PKI & RF-49 a 56 \\
+M5 & Wallet del comprador & AES-GCM en el navegador, verificación ES256 sin conexión, QR dinámico con HMAC & RF-19 a 25 \\
+M6 & Validación en puerta & Certificados de dispositivo, firma de peticiones, ventana TOTP de 15 s, bitácora encadenada & RF-34 a 40 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Arquitectura}
+
+La figura~\ref{fig:sistema} muestra los seis servicios detrás del gateway y las llamadas internas que hacen
+entre ellos. El gateway (nginx) atiende la interfaz web, aplica una política de seguridad de contenido estricta
+y enruta cada prefijo público a su servicio; las rutas \code{/internal/} nunca se exponen. Las llamadas entre
+servicios se autentican con una llave interna que se compara en tiempo constante.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{img/sistema-arquitectura.png}
+\caption{Arquitectura del sistema completo.}
+\label{fig:sistema}
+\end{figure}
+
+\subsection{Recorrido de un boleto}
+
+El flujo completo, de la compra a la entrada, pasa por todos los módulos en este orden:
+
+\begin{enumerate}
+\item El comprador se registra e inicia sesión (M1) y recibe un token de acceso firmado con ES256.
+\item Elige la función en la cartelera, ve el mapa en vivo y aparta sus asientos (M2), que le devuelve un
+      comprobante de bloqueo firmado con HMAC.
+\item Paga (M3). El navegador y el servidor acuerdan una llave con ECDH, el pedido viaja cifrado con AES-GCM,
+      el servidor recalcula el total con los precios de M2 y confirma el cobro con un webhook firmado.
+\item Con el pago confirmado, M4 construye el boleto, lo firma como JWS con una llave certificada por la PKI de
+      M1, avisa a M2 que el asiento quedó vendido y entrega el boleto a la wallet (M5).
+\item La wallet guarda el boleto cifrado, verifica la firma sin conexión y muestra un QR que cambia cada
+      15 segundos.
+\item En la puerta, un teléfono enrolado con su propio certificado (M1) escanea el QR y M6 decide: Válido,
+      Replay, Falso o Ya ingresó. Cada intento queda en una bitácora encadenada.
+\end{enumerate}
+
+\subsection{Tecnologías}
+
+Los seis servicios están escritos en Python 3.12 con FastAPI, SQLAlchemy y la biblioteca \code{cryptography}.
+Cada uno usa su propia base de datos en PostgreSQL 16; el Módulo 2 usa además Redis 7. La interfaz es una
+aplicación React que hace toda su criptografía con la API WebCrypto del navegador. La infraestructura se define
+con Terraform sobre Azure Container Apps, PostgreSQL Flexible Server y Azure Key Vault, y la integración continua
+corre en GitHub Actions.
+
+% ------------------------------------------------------------------ 3
+\section{Módulo 2: cartelera, mapa de asientos y bloqueo temporal}
+
+\subsection{Objetivo y alcance}
+
+El Módulo 2 administra la cartelera de eventos del auditorio, entrega el mapa de secciones, filas y asientos con
+su estado en tiempo real, y bloquea asientos de forma temporal y exclusiva mientras el comprador paga. Protege
+con HMAC-SHA256 tanto el comprobante de bloqueo como las actualizaciones del mapa. No cobra ni emite boletos:
+para eso se coordina con M3 y M4, que le preguntan si un bloqueo sigue vigente, le avisan si un pago falló y le
+confirman cuándo un asiento quedó vendido. M6 le consulta la capacidad del evento para su tablero de aforo.
+
+\subsection{Requerimientos funcionales}
+
+La tabla~\ref{tab:rf} reproduce los requerimientos funcionales del módulo tal como aparecen en el documento del
+proyecto, sombreados en amarillo como lo pide la coordinación.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Requerimientos funcionales del Módulo 2.}
+\label{tab:rf}
+\begin{tabularx}{\textwidth}{L{1.2cm} Y}
+\toprule
+\textbf{ID} & \textbf{Requerimiento} \\
+\midrule
+\rowcolor{amarillo} RF-41 & \textbf{Administración de cartelera y aforo} (\code{POST /api/eventos}). Permitir al rol admin crear, editar y publicar eventos del auditorio en las tablas EVENTO y ASIENTO, configurando fecha, horario, zonas y precios. \\
+\rowcolor{amarillo} RF-42 & \textbf{Consulta de cartelera y disponibilidad} (\code{GET /api/eventos}). Exponer los eventos activos y el estado de cada asiento (DISPONIBLE, BLOQUEADO, VENDIDO). \\
+\rowcolor{amarillo} RF-43 & \textbf{Mapa interactivo del auditorio}. Mostrar la distribución por secciones, filas y asientos, permitir seleccionar lugares disponibles y ver su estado en vivo. \\
+\rowcolor{amarillo} RF-44 & \textbf{Bloqueo temporal de asientos} (\code{POST /api/asientos/bloquear}). Reservar de forma exclusiva uno o más asientos durante N minutos con Redis (\code{SET NX EX}), evitando la doble reserva. \\
+\rowcolor{amarillo} RF-45 & \textbf{Comprobante de bloqueo firmado}. Generar un \code{lock_token} con HMAC-SHA256 que vincule evento, asientos, usuario y expiración, verificable por M3 y M4. \\
+\rowcolor{amarillo} RF-46 & \textbf{Integridad de los estados del mapa}. Firmar con HMAC-SHA256 las actualizaciones del mapa para que la disponibilidad no se altere en tránsito. \\
+\rowcolor{amarillo} RF-47 & \textbf{Actualización de disponibilidad} (\code{WS /ws/eventos/{id}}). Notificar al instante a los clientes conectados cuando un asiento cambie de estado. \\
+\rowcolor{amarillo} RF-48 & \textbf{Liberación automática y sincronización de pago}. Regresar el asiento a DISPONIBLE si vence el tiempo o si M3 reporta un pago fallido; marcarlo VENDIDO de forma definitiva cuando M4 confirme la emisión. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La tabla~\ref{tab:rf-cumplimiento} indica dónde se implementó cada uno y qué pruebas lo demuestran. Todas las
+pruebas citadas están en \code{services/catalog/tests/} y corren en la integración continua.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Cumplimiento de los requerimientos funcionales del Módulo 2.}
+\label{tab:rf-cumplimiento}
+\begin{tabularx}{\textwidth}{L{1.2cm} L{5.4cm} Y}
+\toprule
+\textbf{ID} & \textbf{Implementación} & \textbf{Evidencia} \\
+\midrule
+RF-41 & \code{routes_eventos.py}, \code{servicio.py}; pestaña Eventos de Administración (crear, editar, publicar, cancelar) & \code{test_eventos.py}: creación solo por admin, generación de asientos, edición, publicación y cancelación \\
+RF-42 & \code{GET /api/eventos} y \code{GET /api/eventos/{id}} & \code{test_eventos.py}: la cartelera solo muestra eventos publicados \\
+RF-43 & Componente \code{SeatMap} de la interfaz (escenario, filas curvas, cuatro estados) & Recorrido completo en navegador con Playwright \\
+RF-44 & \code{locks.py} (script Lua de todo o nada) y \code{servicio.py} & \code{test_bloqueos.py}: 30, 40 y 50 hilos simultáneos, un solo ganador por asiento \\
+RF-45 & \code{crypto.py} (\code{emitir_lock_token}, \code{verificar_lock_token}) y \code{POST /internal/lock-tokens/verify} & \code{test_bloqueos.py} y \code{test_internos.py}: token alterado rechazado, solo el dueño libera \\
+RF-46 & \code{GET /api/eventos/{id}/mapa} y mensajes WebSocket firmados & \code{test_mapa_ws.py}: la firma verifica y detecta alteraciones \\
+RF-47 & \code{routes_ws.py} y \code{realtime.py} con Redis pub/sub entre réplicas & \code{test_mapa_ws.py}; prueba con dos réplicas compartiendo Redis \\
+RF-48 & \code{barrido.py} (cada 3 s), \code{POST /internal/asientos/liberar} y \code{/vendido} & \code{test_expiracion.py} y \code{test_internos.py}: VENDIDO es definitivo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Requerimientos no funcionales}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Requerimientos no funcionales del Módulo 2.}
+\label{tab:rnf}
+\begin{tabularx}{\textwidth}{L{1.3cm} L{2.6cm} Y}
+\toprule
+\textbf{ID} & \textbf{Categoría} & \textbf{Requerimiento} \\
+\midrule
+\rowcolor{amarillo} RNF-31 & Concurrencia & Cero condiciones de carrera ante peticiones simultáneas sobre el mismo asiento, resolviendo la exclusión mutua en Redis 7 con \code{SET NX EX} y scripts Lua antes de persistir en la base de datos. \\
+\rowcolor{amarillo} RNF-32 & Seguridad criptográfica & Usar exclusivamente HMAC-SHA256 (RFC 2104) con llaves de al menos 256 bits para los tokens de bloqueo y los estados del mapa. \\
+\rowcolor{amarillo} RNF-33 & Canales laterales & Validar toda etiqueta HMAC con comparación en tiempo constante (\code{hmac.compare_digest}). \\
+\rowcolor{amarillo} RNF-34 & Custodia de llaves & Ninguna llave HMAC en texto plano en el código ni en Git; inyectarlas como variables de entorno o secretos, verificado con gitleaks en CI. \\
+\rowcolor{amarillo} RNF-35 & Autenticación y RBAC & Verificar localmente los JWT de M1 con su llave pública en caché (JWKS); cartelera solo para admin y bloqueo solo para compradores autenticados. \\
+\rowcolor{amarillo} RNF-36 & Rendimiento & Difundir los cambios en menos de 300 ms y responder las solicitudes de bloqueo en menos de 100 ms. \\
+\rowcolor{amarillo} RNF-37 & Interoperabilidad & Apegar endpoints, mensajes WebSocket y \code{lock_token} a una especificación OpenAPI compartida. \\
+\rowcolor{amarillo} RNF-38 & Transporte & HTTPS y WSS con TLS en el borde y mTLS con certificados de la PKI interna entre servicios. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La tabla~\ref{tab:rnf-cumplimiento} describe cómo se atiende cada uno. Seis se cumplen por completo. RNF-36 se
+cumple en operación normal pero no con ráfagas grandes en un solo proceso, y RNF-38 se cumple solo en el borde;
+ambos casos se explican abajo.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Cumplimiento de los requerimientos no funcionales.}
+\label{tab:rnf-cumplimiento}
+\begin{tabularx}{\textwidth}{L{1.3cm} L{1.7cm} Y}
+\toprule
+\textbf{ID} & \textbf{Estado} & \textbf{Cómo se cumple} \\
+\midrule
+RNF-31 & Cumple & Script Lua atómico de dos fases (verifica todos los asientos y solo entonces escribe todos) y un segundo filtro en la base de datos. Sección~\ref{sec:concurrencia}. \\
+RNF-32 & Cumple & HMAC-SHA256 con llaves de 32 bytes generadas al azar; las llaves por conexión se derivan con HKDF-SHA256. \\
+RNF-33 & Cumple & \code{hmac.compare_digest} en el servidor y \code{crypto.subtle.verify} en el navegador. \\
+RNF-34 & Cumple & Las llaves se generan al azar en cada despliegue, viven en Azure Key Vault y cada contenedor recibe solo las suyas como secreto cifrado de Container Apps; en local se generan en un archivo ignorado por Git. gitleaks y Bandit corren en cada push. \\
+RNF-35 & Cumple & JWKS de M1 en caché por 5 minutos, recarga ante un \code{kid} desconocido y rechazo de algoritmos distintos de ES256. \\
+RNF-36 & Cumple en operación normal & Bloqueo: mediana 7.3 ms y p95 9.5 ms. Propagación al mapa de otro navegador: p95 8.6 ms. Con 50 solicitudes simultáneas en un solo proceso, el p95 sube a 373 ms (tabla~\ref{tab:mediciones}). \\
+RNF-37 & Cumple & Contrato generado desde el código en \code{docs/api/openapi-modulo2.yaml}; formatos de \code{lock_token} y mensajes WebSocket en \code{docs/CONTRATOS.md}. \\
+RNF-38 & Parcial & HTTPS y WSS en todo el recorrido, también entre servicios. Cada servicio rechaza (403) lo que no trae la llave del gateway o la llave interna; la PKI ya emite certificados de perfil \emph{service}, pero los servicios aún no los usan para mTLS. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Casos de uso}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Casos de uso del Módulo 2.}
+\label{tab:cu}
+\begin{tabularx}{\textwidth}{L{2.0cm} L{5.0cm} L{3.4cm} Y}
+\toprule
+\textbf{ID} & \textbf{Caso de uso} & \textbf{Actor} & \textbf{RF} \\
+\midrule
+CU-M2-01 & Administrar evento & Administrador & RF-41 \\
+CU-M2-02 & Consultar cartelera & Visitante, comprador & RF-42 \\
+CU-M2-03 & Ver mapa del auditorio en tiempo real & Comprador & RF-43, 46, 47 \\
+CU-M2-04 & Apartar asientos & Comprador & RF-44, 45 \\
+CU-M2-05 & Liberar asientos apartados & Comprador & RF-48 \\
+CU-M2-06 & Liberar por expiración o pago fallido & Sistema, M3 & RF-48, 33 \\
+CU-M2-07 & Verificar comprobante de bloqueo & M3, M4 & RF-45 \\
+CU-M2-08 & Confirmar venta de asiento & M4 & RF-48 \\
+CU-M2-09 & Consultar capacidad del evento & M6 & RF-40 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El caso más importante es CU-M2-04. El comprador selecciona de uno a seis asientos y pide apartarlos. El
+servicio los aparta todos a la vez en Redis con una expiración de diez minutos, los marca como BLOQUEADOS en la
+base de datos, avisa a los mapas abiertos y le entrega el comprobante firmado. Si alguno de los asientos ya era de
+otra persona no aparta ninguno y responde 409; si el comprador excede seis asientos o 30 intentos por minuto
+responde 429; si Redis no está disponible responde 503 sin apartar nada. La descripción completa de los nueve
+casos, con precondiciones, flujos alternos y postcondiciones, está en el documento de requerimientos del
+proyecto.
+
+\subsection{Arquitectura del módulo}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.95\textwidth]{img/m2-componentes.png}
+\caption{Componentes del Módulo 2 y sus dependencias.}
+\label{fig:m2-componentes}
+\end{figure}
+
+El servicio tiene cinco piezas (figura~\ref{fig:m2-componentes}):
+
+\begin{description}[leftmargin=0pt,font=\normalfont\itshape]
+\item[API de cartelera y asientos.] Punto de entrada REST en FastAPI. Valida el JWT de cada petición con las llaves
+públicas de M1 y aplica los permisos: solo el rol admin administra eventos y solo un comprador autenticado aparta
+asientos.
+\item[Motor de bloqueo.] Ejecuta el script Lua que aparta los asientos en Redis, actualiza la base de datos con una
+condición que impide tocar asientos vendidos y firma el \code{lock_token}.
+\item[Persistencia.] PostgreSQL guarda eventos, zonas y asientos. Un trigger impide que un asiento VENDIDO vuelva a
+otro estado o se borre, aun con SQL directo.
+\item[Tiempo real.] Cada cambio de estado se publica después del commit en el canal \code{eventos:<id>} de Redis.
+Todas las réplicas lo reciben y lo reenvían firmado a los navegadores conectados por WebSocket.
+\item[Barrido.] Cada 3 segundos regresa a DISPONIBLE los asientos cuyo bloqueo ya expiró en Redis y avisa a los
+mapas, sin pisar un bloqueo nuevo que se haya creado en medio.
+\end{description}
+
+\subsection{Modelo de datos}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.78\textwidth,height=0.8\textheight,keepaspectratio]{img/m2-modelo-datos.png}
+\caption{Modelo de datos del Módulo 2.}
+\label{fig:m2-datos}
+\end{figure}
+
+El esquema tiene tres tablas (figura~\ref{fig:m2-datos}). \code{evento} guarda nombre, descripción, fecha,
+horario y estado (BORRADOR, PUBLICADO o CANCELADO). \code{zona} guarda cada sección con su precio en centavos y su
+color; lo que el documento del proyecto llama \emph{sección} aquí se llama zona. \code{asiento} guarda fila,
+número, estado, una versión que crece con cada cambio, quién lo tiene bloqueado, el identificador del bloqueo
+(\code{lock_jti}) y, si se vendió, el \code{ticket_id}. Las restricciones de la base de datos refuerzan las reglas
+del negocio: un asiento BLOQUEADO siempre tiene dueño e identificador de bloqueo, uno VENDIDO siempre tiene
+\code{ticket_id} único, y la combinación evento, fila y número no se repite. El esquema completo está en
+\code{entregables/modulo-2/esquema-bd-modulo-2.sql}.
+
+\subsection{Interfaz del servicio}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Endpoints del Módulo 2.}
+\label{tab:endpoints}
+\begin{tabularx}{\textwidth}{L{1.4cm} L{5.6cm} L{2.2cm} Y}
+\toprule
+\textbf{Método} & \textbf{Ruta} & \textbf{Acceso} & \textbf{Uso} \\
+\midrule
+POST & \code{/api/eventos} & admin & Crear evento con zonas, precios y asientos \\
+PUT & \code{/api/eventos/{id}} & admin & Editar datos generales \\
+POST & \code{/api/eventos/{id}/publicar}, \code{/cancelar} & admin & Publicar o cancelar \\
+GET & \code{/api/eventos} & público & Cartelera con disponibilidad \\
+GET & \code{/api/eventos/{id}} & público & Evento, zonas y asientos \\
+GET & \code{/api/eventos/{id}/mapa} & público & Mapa firmado con HMAC \\
+POST & \code{/api/asientos/bloquear} & comprador & Apartar de 1 a 6 asientos \\
+POST & \code{/api/asientos/liberar} & dueño & Devolver un apartado \\
+WS & \code{/ws/eventos/{id}} & público & Mapa en vivo firmado \\
+POST & \code{/internal/lock-tokens/verify} & M3, M4 & Verificar comprobante y obtener precios \\
+POST & \code{/internal/asientos/liberar} & M3 & Liberar por pago fallido \\
+POST & \code{/internal/asientos/vendido} & M4 & Marcar VENDIDO \\
+GET & \code{/internal/eventos/{id}/capacidad} & M6 & Capacidad y vendidos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La especificación OpenAPI se genera desde el propio código del servicio, de modo que no puede quedar desfasada
+de la implementación.
+
+% ------------------------------------------------------------------ cripto M2
+\subsection{Diseño criptográfico}
+
+\subsubsection{Inventario de llaves}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Llaves que usa el Módulo 2.}
+\label{tab:llaves-m2}
+\begin{tabularx}{\textwidth}{L{3.6cm} L{3.3cm} Y}
+\toprule
+\textbf{Llave} & \textbf{Dónde vive} & \textbf{Para qué} \\
+\midrule
+\code{LOCK_HMAC_KEY} (32 B) & Key Vault, solo M2 & Firmar y verificar el \code{lock_token} \\
+\code{MAP_HMAC_KEY} (32 B) & Key Vault, solo M2 & Firmar el mapa REST y derivar llaves por conexión \\
+\code{map_key} & Memoria de M2 y del navegador & Firmar los mensajes de una sola conexión WebSocket \\
+Llave del bus & Memoria de cada réplica & Autenticar los mensajes entre réplicas en Redis \\
+\code{INTERNAL_API_KEY} & Key Vault, todos los módulos & Autenticar llamadas internas \\
+\code{GATEWAY_SHARED_KEY} & Key Vault, gateway y todos los módulos & Probar que la petición pasó por el gateway \\
+JWKS de M1 & Público, en caché 5 min & Verificar los JWT de los usuarios \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Comprobante de bloqueo}
+
+El comprobante se arma con el payload en JSON canónico (llaves ordenadas, sin espacios, UTF-8) y su HMAC:
+
+\begin{lstlisting}
+payload    = {"v":1, "jti":<uuid4>, "evento_id":..., "asiento_ids":[...ordenados],
+              "usuario_id":<sub del JWT>, "exp":<unix>}
+lock_token = b64url(canonico(payload)) + "." + b64url(HMAC-SHA256(LOCK_HMAC_KEY, canonico(payload)))
+\end{lstlisting}
+
+Como la llave la tiene un solo servicio, el HMAC aporta integridad y autenticidad: nadie fuera de M2 puede
+fabricar un comprobante ni cambiar un asiento, el dueño o la expiración sin que la etiqueta falle. Por la misma
+razón el acuerdo que quedaba pendiente con M3 y M4 se resolvió así: \textbf{la llave no se comparte}. M3 y M4
+verifican el comprobante preguntándole a M2 por la ruta interna, que además les devuelve los precios oficiales y
+si el bloqueo sigue vigente.
+
+El \code{usuario_id} sale del JWT ya verificado, nunca de un campo que mande el cliente, y la expiración se toma
+del reloj de Redis, el mismo que hace vencer el bloqueo. El \code{jti} distingue dos bloqueos del mismo usuario
+sobre los mismos asientos, de modo que un comprobante viejo no puede liberar uno nuevo.
+
+La verificación sigue un orden deliberado: primero el tamaño y el formato, luego el base64url en forma estricta
+(para que no haya dos representaciones del mismo token), después la etiqueta en tiempo constante y solo al final
+se interpreta el JSON y se revisan el esquema y la expiración. Nunca se interpretan datos que no estén firmados.
+
+El comprobante no es confidencial: el payload se puede leer, pero no contiene secretos. Tampoco es prueba de pago;
+para eso M3 consulta el estado real del bloqueo y el pago.
+
+\subsubsection{Integridad del mapa y llaves por conexión}
+
+Cada conexión WebSocket recibe en su primer mensaje una llave propia, derivada de la llave maestra con HKDF:
+
+\begin{align*}
+\textit{map\_key} = \textrm{HKDF\text{-}SHA256}\bigl(&\textit{IKM}=\texttt{MAP\_HMAC\_KEY},\ \textit{salt}=\textit{conn\_id},\\
+&\textit{info}=\text{``mapa|''}\,\Vert\,\textit{evento\_id},\ L=32\bigr)
+\end{align*}
+
+Después, cada actualización llega con esta forma, donde la firma es el HMAC-SHA256 del payload canónico con esa
+llave:
+
+\begin{lstlisting}
+{"type":"seat_update", "payload":{"evento_id":..., "asiento_id":..., "estado":"BLOQUEADO", "version":12, "ts":...}, "sig":...}
+\end{lstlisting}
+ El navegador la verifica con WebCrypto antes de pintar el
+asiento y descarta cualquier mensaje cuya versión no sea más nueva que la que ya tiene.
+
+Derivar una llave por conexión tiene tres ventajas. La llave maestra nunca sale del servidor. Un mensaje firmado
+para una conexión no verifica en otra, así que no se pueden trasplantar mensajes. Y como el \code{info} incluye el
+evento, la misma conexión produciría otra llave para otro evento.
+
+Hay una limitación que conviene decir tal cual: quien tiene la llave puede verificar y también fabricar firmas, y
+la \code{map_key} viaja por el mismo canal que los mensajes. Contra un atacante que controla la red, la protección
+real es TLS (\code{wss://}). El HMAC protege la integridad frente a corrupción o inyecciones de componentes que no
+tienen la llave. Si se quisiera autenticidad verificable por el navegador, lo correcto sería una firma asimétrica
+con una llave pública fija en la interfaz.
+
+\subsubsection{Comparación en tiempo constante y rotación}
+
+Comparar firmas con \code{==} termina en el primer byte distinto, y el tiempo de respuesta revelaría cuántos
+bytes van bien. Por eso todas las comparaciones usan \code{hmac.compare_digest}. Para rotar la llave del
+comprobante se coloca la actual como \code{LOCK_HMAC_KEY_PREVIOUS} y la nueva como principal; pasados los diez
+minutos de vida de un bloqueo, la anterior se retira. Si una llave se ve comprometida, se cambia sin conservar la
+anterior y todos los comprobantes vivos quedan inválidos al instante.
+
+% ------------------------------------------------------------------ concurrencia
+\subsection{Concurrencia y consistencia}
+\label{sec:concurrencia}
+
+Redis ejecuta un script Lua de forma atómica: mientras corre, ningún otro cliente intercala comandos. El script
+de bloqueo tiene dos fases. Primero revisa que todos los asientos pedidos estén libres y, si alguno no lo está,
+termina sin escribir nada. Solo si todos están libres los aparta todos con \code{SET ... NX EX}.
+
+Hacer varios \code{SET NX} sueltos no basta. Si A pide los asientos 1 y 2 y B pide el 2 y el 1 al mismo tiempo,
+puede pasar que A tome el 1, B tome el 2 y ninguno complete su pedido: ambos quedan con bloqueos parciales o ambos
+deshacen y nadie gana. Con el script, uno ve todo libre y lo toma todo, y el otro ve algo ocupado y no toma nada.
+
+Después de Redis hay un segundo filtro en PostgreSQL: el \code{UPDATE} solo cambia asientos que no estén vendidos
+y debe afectar exactamente a todos los pedidos; si no, se deshace el bloqueo en Redis y se responde 409. Además,
+el orden de las operaciones está pensado para que una falla a medias nunca produzca una doble venta
+(tabla~\ref{tab:orden}).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Orden de operaciones entre la base de datos y Redis.}
+\label{tab:orden}
+\begin{tabularx}{\textwidth}{L{2.2cm} Y Y}
+\toprule
+\textbf{Operación} & \textbf{Orden} & \textbf{Por qué} \\
+\midrule
+Bloquear & Script Lua, \code{UPDATE} condicional, firma y aviso & Redis decide quién gana; el comprobante solo existe si ambos confirmaron \\
+Liberar & Borrado en Redis solo si coincide \code{usuario|jti}, luego la base de datos & Nunca se suelta el bloqueo de otra persona \\
+Vender & Base de datos a VENDIDO con commit, luego borrar el bloqueo en Redis & Si el proceso muere en medio, el bloqueo vence solo y la base ya dice VENDIDO \\
+Expirar & Redis ya lo borró; la base cambia solo si la versión no cambió & No pisa un bloqueo nuevo creado en medio \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los avisos por WebSocket siempre se publican después del commit, para no anunciar un cambio que podría
+revertirse. Si Redis no está disponible el bloqueo responde 503: se falla cerrado y nunca se aparta un asiento
+solo en la base de datos, porque eso permitiría dobles reservas entre réplicas. Si Redis se reinicia sin
+persistencia se pierden los apartados temporales, pero nunca una venta, porque VENDIDO vive en PostgreSQL.
+
+\subsection{Flujos}
+
+La figura~\ref{fig:seq-bloqueo} muestra el flujo de bloqueo, pago y venta o liberación, y la
+figura~\ref{fig:seq-ws} la sincronización del mapa entre réplicas.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{img/m2-secuencia-bloqueo-pago.png}
+\caption{Bloqueo, pago y venta o liberación de un asiento.}
+\label{fig:seq-bloqueo}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{img/m2-secuencia-websocket.png}
+\caption{Mapa en vivo por WebSocket con varias réplicas.}
+\label{fig:seq-ws}
+\end{figure}
+
+\subsection{Dependencias con otros módulos}
+
+\paragraph{Módulo 1.} M2 valida los JWT con las llaves públicas que M1 publica en \code{/.well-known/jwks.json}.
+Las guarda en caché cinco minutos y las vuelve a pedir si llega un \code{kid} desconocido, así que no depende de
+M1 en cada petición. Del token toma el rol (para la administración) y el \code{sub} (para ligar cada bloqueo a su
+dueño).
+
+\paragraph{Módulo 3.} Antes de crear el cobro, M3 manda el comprobante a \code{/internal/lock-tokens/verify} y
+recibe si es válido, si el bloqueo sigue vigente, los asientos con sus precios y el total. M3 calcula el cobro con
+esos precios y nunca con los que mande el navegador. Si el pago se rechaza, M3 llama a
+\code{/internal/asientos/liberar} con el mismo comprobante, de modo que solo se liberan los asientos de ese
+comprador aunque otra persona ya haya apartado otros.
+
+\paragraph{Módulo 4.} Una vez emitido el boleto, M4 llama a \code{/internal/asientos/vendido} con el evento, el
+asiento y el \code{ticket_id}. La operación es idempotente: si se repite, no cambia nada. El boleto incluye el
+identificador del evento y la zona, fila y número del asiento tal como los entrega M2, de modo que el boleto y el
+mapa siempre coinciden.
+
+\paragraph{Módulo 6.} M6 consulta \code{/internal/eventos/{id}/capacidad} para su tablero de aforo y recibe el
+nombre del evento, la capacidad total y los asientos vendidos.
+
+\paragraph{Infraestructura.} PostgreSQL guarda lo permanente (eventos, zonas, asientos y ventas) y Redis lo
+efímero (bloqueos con expiración y el canal de mensajes entre réplicas). Cada módulo tiene su propia base de
+datos, en lugar de prefijos dentro de una base compartida, para que ningún servicio pueda modificar las tablas de
+otro.
+
+\subsection{Interfaz de usuario}
+
+La cartelera presenta las funciones con su disponibilidad y una vista previa del auditorio
+(figura~\ref{fig:cartelera}). El mapa del evento muestra el escenario y las filas curvas; los asientos elegidos
+se resaltan y el resumen de la selección calcula el total estimado, aunque el total definitivo siempre lo calcula
+el servidor (figura~\ref{fig:mapa}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{img/cartelera.png}
+\caption{Cartelera.}
+\label{fig:cartelera}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.66\textwidth}
+\centering
+\includegraphics[width=\textwidth]{img/evento-escritorio.png}
+\caption{Escritorio.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.3\textwidth}
+\centering
+\includegraphics[width=\textwidth]{img/evento-telefono.png}
+\caption{Teléfono.}
+\end{subfigure}
+\caption{Mapa del auditorio con asientos seleccionados.}
+\label{fig:mapa}
+\end{figure}
+
+\subsection{Pruebas y mediciones}
+
+El módulo tiene 86 pruebas automatizadas que corren contra PostgreSQL y Redis reales (tabla~\ref{tab:pruebas-m2}).
+Las de concurrencia lanzan entre 30 y 50 hilos sobre los mismos asientos y comprueban que exactamente uno gana y
+que Redis y la base de datos terminan de acuerdo.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Pruebas automatizadas del Módulo 2.}
+\label{tab:pruebas-m2}
+\begin{tabularx}{\textwidth}{L{3.6cm} L{1.2cm} Y}
+\toprule
+\textbf{Archivo} & \textbf{Pruebas} & \textbf{Qué cubre} \\
+\midrule
+\code{test_bloqueos.py} & 17 & Bloqueo de todo o nada, concurrencia con 30, 40 y 50 hilos, token alterado, solo el dueño libera, límites \\
+\code{test_eventos.py} & 16 & Creación solo por admin, generación de asientos, cartelera solo con publicados, edición y cancelación \\
+\code{test_internos.py} & 11 & Llave interna obligatoria, verificación para M3 y M4, liberación selectiva, VENDIDO definitivo \\
+\code{test_mapa_ws.py} & 9 & Firma del mapa, llave por conexión, mensajes firmados y detección de alteraciones \\
+\code{test_expiracion.py} & 4 & Barrido de bloqueos vencidos sin pisar bloqueos nuevos \\
+\midrule
+\textbf{Total} & \textbf{86} & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Para el RNF-36 se midieron los tiempos contra el servicio real con el script \code{scripts/medir_m2.py}, que crea
+un evento propio de 300 asientos. La medición se hizo en un equipo de dos núcleos con el servicio en un solo
+proceso y PostgreSQL, Redis y el cliente en la misma máquina.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Tiempos medidos del Módulo 2.}
+\label{tab:mediciones}
+\begin{tabularx}{\textwidth}{Y r r r r}
+\toprule
+\textbf{Medición} & \textbf{n} & \textbf{Mediana} & \textbf{p95} & \textbf{Máximo} \\
+\midrule
+Bloqueo de un asiento, peticiones una tras otra & 120 & 7.3 ms & 9.5 ms & 18.8 ms \\
+Bloqueo con 50 compradores simultáneos & 50 & 295.0 ms & 372.9 ms & 373.2 ms \\
+Propagación al mapa de otro navegador & 40 & 7.3 ms & 8.6 ms & 9.0 ms \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+En operación normal el bloqueo responde muy por debajo de los 100 ms y la actualización llega al mapa de otro
+navegador en menos de 10 ms. Con 50 solicitudes exactamente al mismo tiempo, un solo proceso de Python las atiende
+casi en serie (unos 7 ms de cómputo cada una) y el p95 sube a 373 ms. Agregar más conexiones a la base de datos
+no cambió el resultado, lo que confirma que el límite es el cómputo del proceso. Para cumplir el requerimiento
+también con ráfagas, el servicio está diseñado para correr en varias réplicas sincronizadas por Redis; en el
+despliegue actual el catálogo corre en una sola réplica porque Redis va dentro del mismo contenedor
+(sección~\ref{sec:despliegue}).
+
+% ------------------------------------------------------------------ 4
+\section{Los demás módulos}
+
+\subsection{Módulo 1: identidad, sesiones y PKI}
+
+Las contraseñas se guardan con Argon2id (64 MiB de memoria, tres iteraciones, paralelismo 4); los hashes antiguos
+en PBKDF2-HMAC-SHA256 con 600\,000 iteraciones se aceptan y se migran a Argon2id en el siguiente inicio de sesión.
+Al iniciar sesión el usuario recibe un token de acceso JWT firmado con ES256 que dura 15 minutos y un refresh token
+opaco de 32 bytes, del que la base de datos solo guarda su SHA-256. Cada renovación invalida el refresh usado y
+emite uno nuevo de la misma familia; si alguien reutiliza uno ya usado, se revoca la familia completa, que es la
+señal de que la sesión fue robada. Cinco intentos fallidos bloquean la cuenta 15 minutos.
+
+M1 también es la autoridad certificadora del sistema. Al arrancar crea una CA raíz ECDSA P-256 (10 años,
+\code{pathLen=1}), cuya llave solo se usa para firmar tres CA intermedias (5 años, \code{pathLen=0}): una para
+servicios, una para dispositivos y una para firma. Firma solicitudes PKCS\#10 según el perfil, con todas las
+extensiones que pide el RF-13, publica la cadena y una CRL firmada por cada intermedia, y enrola escáneres con
+códigos de un solo uso que vencen en 10 minutos. Todas las llaves privadas se guardan cifradas con AES-256-GCM.
+Los eventos de seguridad quedan en una bitácora encadenada con SHA-256 y HMAC. Tiene 75 pruebas.
+
+\subsection{Módulo 3: pagos}
+
+Antes de mandar el pedido, el navegador y el servidor acuerdan una llave temporal con ECDH sobre P-256 y la
+derivan con HKDF-SHA256 (sal de 32 bytes, contexto \code{boletos-pagos-v1}). El pedido viaja cifrado con
+AES-256-GCM y el dato asociado liga el cifrado a ese intercambio y a ese usuario, así que no puede reutilizarse en
+otra sesión. Cada intercambio sirve una sola vez y dura 5 minutos. El servidor verifica el comprobante de M2,
+calcula el total con los precios oficiales, crea la orden como PENDIENTE y genera el intento de cobro en Stripe
+(o en un modo simulado que usa el mismo flujo cuando no hay llaves de Stripe). La confirmación llega por webhook:
+M3 verifica la firma HMAC con el esquema de Stripe, rechaza marcas de tiempo con más de 300 segundos de
+diferencia, procesa cada evento una sola vez y exige que el monto pagado coincida con el total. Con el pago
+confirmado pide a M4 la emisión; si falla, pide a M2 la liberación. Tiene 36 pruebas.
+
+\subsection{Módulo 4: emisión de boletos}
+
+M4 genera su propia llave ECDSA P-256, que nunca sale del servicio, y obtiene su certificado mandando una
+solicitud PKCS\#10 a la intermedia de firma de M1. Solo emite si M3 confirma que la orden está pagada (lo consulta
+directamente, sin confiar en quien llama) y si M2 confirma el comprobante. El boleto es un JWS compacto con
+este encabezado y un payload mínimo en JSON canónico:
+
+\begin{lstlisting}
+{"alg":"ES256", "typ":"boleto+jws", "kid":<huella RFC 7638 de la llave del emisor>}
+
+{"v":1, "iss":"boletos-emisor", "aud":"boletos-acceso", "jti":<ticket_id>,
+ "sub":<hash de identidad>, "evt":{"id":...}, "seat":{"id":..., "zona":..., "fila":..., "numero":...},
+ "pay":{"orden_id":...}, "iat":..., "nbf":..., "exp":<fin del evento + 2 h>}
+\end{lstlisting}
+
+El payload lleva el hash de identidad del comprador, nunca su correo ni su identificador. Nombre, fecha del evento
+e identificador del cobro se quedan en la base de datos y en el resumen que recibe la wallet, porque cada byte
+del boleto termina dentro del QR. M4 guarda el boleto, su hash SHA-256, el JWS original y la llave usada; los
+reintentos con los mismos datos devuelven el mismo boleto y una restricción única impide dos boletos para el mismo
+asiento. Tiene 35 pruebas.
+
+\subsection{Módulo 5: wallet}
+
+La wallet recibe los boletos de M4 de forma asíncrona y los guarda en el navegador cifrados con AES-GCM, con una
+llave no exportable. Verifica la firma de cada boleto con la llave pública del emisor, aun sin conexión, y muestra
+un QR que cambia cada 15 segundos. La llave de sesión del QR se deriva así:
+
+\begin{equation*}
+\textit{SK} = \textrm{HKDF\text{-}SHA256}\bigl(\texttt{QR\_MASTER\_KEY},\ \textit{salt}=\textit{session\_id},\ \textit{info}=\text{``qr|''}\Vert\textit{hash\_identidad}\Vert\text{``|''}\Vert\textit{exp}\bigr)
+\end{equation*}
+
+y el contenido del QR es
+
+\begin{lstlisting}
+B1~<jws>~<session_id>~<exp>~<w>~<mac>
+\end{lstlisting}
+
+con $w = \lfloor t/15 \rfloor$ y $\textit{mac} = \textrm{HMAC\text{-}SHA256}(\textit{SK},\ \textit{ticket\_id}\,\Vert\,\text{``|''}\,\Vert\,w)$.
+Un brillo animado recorre el pase para dificultar el uso de capturas de pantalla. Tiene 26 pruebas en el servidor
+y 9 de criptografía en el navegador.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.3\textwidth}\centering\includegraphics[width=\textwidth]{img/wallet-telefono.png}\caption{Wallet.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.3\textwidth}\centering\includegraphics[width=\textwidth]{img/boleto-telefono.png}\caption{Boleto con QR.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.3\textwidth}\centering\includegraphics[width=\textwidth]{img/veredicto-telefono.png}\caption{Veredicto en puerta.}\end{subfigure}
+\caption{Wallet del comprador y escáner del personal.}
+\label{fig:wallet}
+\end{figure}
+
+\subsection{Módulo 6: validación en puerta}
+
+Cada escáner se enrola con un código de un solo uso: genera su par de llaves en el navegador, manda su solicitud
+de certificado y recibe un certificado de la intermedia de dispositivos. Después firma cada petición con ECDSA
+sobre la marca de tiempo y el cuerpo; M6 verifica la cadena del certificado, la CRL y que la hora no difiera más de
+60 segundos, y rechaza firmas repetidas. La validación de un QR sigue este orden: verificar el JWS con el
+certificado del emisor validado contra la intermedia de firma, recalcular la llave de sesión y la etiqueta de la
+ventana, y registrar el ingreso con una inserción única. El resultado es Falso si la firma o la etiqueta no
+verifican, Replay si la etiqueta es correcta pero de una ventana vieja, Ya ingresó si el boleto ya se usó y
+Válido en otro caso. Cada intento queda en una bitácora encadenada con SHA-256 y HMAC, protegida por un trigger
+de PostgreSQL que impide modificarla o borrarla. Un tablero muestra el aforo en tiempo real. Tiene 66 pruebas.
+
+% ------------------------------------------------------------------ 5
+\section{Política criptográfica del sistema}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Primitivas y parámetros.}
+\label{tab:primitivas}
+\begin{tabularx}{\textwidth}{L{3.4cm} L{4.6cm} Y}
+\toprule
+\textbf{Uso} & \textbf{Algoritmo} & \textbf{Por qué} \\
+\midrule
+Contraseñas & Argon2id, 64 MiB, $t=3$, $p=4$ & Costoso en memoria; resiste ataques con GPU \\
+Sesiones & JWT ES256, 15 min & Cada módulo verifica sin consultar a M1 \\
+Certificados & ECDSA P-256 con SHA-256 & Amplio soporte en X.509 y en navegadores \\
+Boletos & JWS ES256, ECDSA determinista (RFC 6979) & Firma de 64 bytes, verificable sin conexión \\
+Comprobante de bloqueo & HMAC-SHA256 & Firma y verifica el mismo servicio \\
+Mapa en vivo & HKDF-SHA256 + HMAC-SHA256 & Llave distinta por conexión \\
+Canal de pago & ECDH P-256 + HKDF-SHA256 + AES-256-GCM & Secreto acordado sin enviarlo; cifrado autenticado \\
+Webhook & HMAC-SHA256, tolerancia 300 s & Autentica a la pasarela e impide repeticiones \\
+QR dinámico & HKDF-SHA256 + HMAC-SHA256, ventana 15 s & Una captura deja de servir en menos de 30 s \\
+Datos en reposo & AES-256-GCM, nonce de 96 bits & Cifrado autenticado de llaves privadas y secretos \\
+Bitácoras & Cadena SHA-256 + HMAC & Cualquier cambio rompe la cadena \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Todo el sistema usa una sola curva, P-256, porque WebCrypto la soporta en todos los navegadores y simplifica la
+interoperabilidad entre la interfaz y los servicios. Cada llave tiene un solo propósito, todo cifrado es
+autenticado y todas las comparaciones de etiquetas son en tiempo constante. La única llave simétrica compartida
+entre dos módulos es la maestra del QR (M5 deriva, M6 verifica), una decisión tomada para que la puerta pueda
+validar sin preguntarle a la wallet.
+
+% ------------------------------------------------------------------ 6
+\section{Despliegue e infraestructura}
+\label{sec:despliegue}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{img/despliegue-azure.png}
+\caption{Despliegue en Azure.}
+\label{fig:azure}
+\end{figure}
+
+La infraestructura completa se describe con Terraform (figura~\ref{fig:azure}): un grupo de recursos, Azure
+Container Registry para las imágenes, un entorno de Azure Container Apps con los seis servicios y el gateway,
+PostgreSQL Flexible Server con una base de datos por módulo y Azure Key Vault con todos los secretos. Los
+secretos los genera Terraform al azar en cada despliegue, así que cada ambiente nuevo tiene su propia CA y sus
+propias llaves; cada contenedor recibe solo los suyos.
+
+La suscripción Azure for Students crea el entorno en modalidad \emph{express}, que no admite ingreso interno
+entre aplicaciones ni contenedores auxiliares. Por eso cada servicio tiene su propia dirección HTTPS, pero
+solo atiende peticiones que traen la llave del gateway (\code{X-Gateway-Key}, que nginx agrega y sobrescribe)
+o la llave interna entre servicios (\code{X-Internal-Key}); cualquier otra recibe 403, también el WebSocket.
+Ambas se comparan en tiempo constante. En la práctica, el navegador solo puede entrar por el gateway. Redis
+corre dentro del mismo contenedor del Módulo 2, escuchando únicamente en \code{127.0.0.1} y con contraseña.
+
+Dos scripts permiten crear y destruir todo el ambiente cuantas veces se necesite: \code{scripts/azure-up.sh}
+construye las imágenes, aplica Terraform e imprime la URL, y \code{scripts/azure-down.sh} lo elimina. En local
+el mismo sistema corre con \code{docker compose} o directamente con PostgreSQL y Redis instalados. La integración
+continua ejecuta en cada push las pruebas de los seis módulos, la compilación de la interfaz, el análisis
+estático con Bandit, la búsqueda de secretos con gitleaks y la validación de Terraform.
+
+% ------------------------------------------------------------------ 7
+\section{Pruebas del sistema completo}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Pruebas automatizadas por módulo.}
+\label{tab:pruebas}
+\begin{tabular}{l l r}
+\toprule
+\textbf{Módulo} & \textbf{Servicio} & \textbf{Pruebas} \\
+\midrule
+M1 & identidad y PKI & 75 \\
+\rowcolor{amarillo} M2 & cartelera y asientos & 86 \\
+M3 & pagos & 36 \\
+M4 & emisión & 35 \\
+M5 & wallet (servidor) & 26 \\
+M6 & validación & 66 \\
+Interfaz & criptografía en el navegador & 9 \\
+\midrule
+\textbf{Total} & & \textbf{333} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Además de las pruebas por módulo, \code{scripts/e2e.py} recorre el sistema completo con los seis servicios
+corriendo: registro, rotación y reúso de refresh, cadena de la PKI, mapa en vivo con firmas verificadas, bloqueo,
+intento de doble reserva, pago por el canal cifrado, webhook falso, emisión, verificación del JWS, boleto
+alterado, enrolamiento del escáner, los cuatro veredictos, integridad de la bitácora, aforo, revocación del
+escáner con su CRL y un pago rechazado que libera el asiento. Pasa 58 de 58 verificaciones llamando a los
+servicios directamente y 52 de 52 a través del gateway. Un recorrido automatizado en el navegador, sobre la
+versión de producción y con la política de seguridad de contenido activa, compra boletos, decodifica el QR de la
+wallet, enrola un teléfono y obtiene los veredictos Válido, Ya ingresó y Falso sin errores.
+
+% ------------------------------------------------------------------ 8
+\section{Limitaciones y trabajo futuro}
+\label{sec:limitaciones}
+
+\begin{itemize}
+\item \textbf{mTLS entre servicios (RNF-38).} La PKI ya emite certificados de servicio, pero los servicios se
+      autentican entre sí con una llave interna dentro de una red privada. El siguiente paso es que cada servicio
+      obtenga su certificado al arrancar y exija mTLS.
+\item \textbf{Ráfagas de solicitudes (RNF-36).} Con 50 bloqueos exactamente simultáneos en un solo proceso el
+      p95 llega a 373 ms. Se resuelve con varias réplicas del catálogo, lo que en Azure requiere mover Redis a un
+      servicio administrado.
+\item \textbf{Autenticidad del mapa en el navegador.} El HMAC por conexión protege la integridad, pero la
+      autenticidad frente a la red la da TLS. Una firma asimétrica del mapa daría autenticidad verificable por el
+      propio navegador.
+\item \textbf{Stripe.} Los RF-29 a RF-31 piden Stripe Sandbox; con llaves de prueba el sistema usa Stripe real y
+      sin ellas un modo simulado que recorre exactamente el mismo flujo, incluida la verificación del webhook.
+\item \textbf{QR dinámico.} Una captura de pantalla sirve como máximo durante su ventana de hasta 30 segundos. Si
+      alguien la usa antes que el titular, entra esa persona, el titular recibe Ya ingresó y la bitácora registra
+      ambos intentos.
+\item \textbf{Integración con los módulos de los otros equipos.} Este reporte describe el sistema completo
+      integrado; la integración con las implementaciones de los demás equipos se hace sobre los contratos de
+      \code{docs/CONTRATOS.md}.
+\end{itemize}
+
+% ------------------------------------------------------------------ 9
+\section{Conclusiones}
+
+El Módulo 2 cumple sus ocho requerimientos funcionales y atiende sus requerimientos no funcionales, con las dos
+salvedades documentadas. La pieza central es el bloqueo de todo o nada en Redis, respaldado por un segundo filtro
+y un trigger en PostgreSQL: las pruebas con hasta 50 hilos simultáneos nunca produjeron una doble reserva. El
+comprobante de bloqueo firmado con HMAC y verificado solo por M2 resolvió el acuerdo pendiente con M3 y M4 sin
+compartir llaves, y la derivación de una llave por conexión con HKDF permite que el navegador verifique cada
+actualización del mapa sin conocer nunca la llave maestra.
+
+Integrado con los otros cinco módulos, el sistema cubre los 56 requerimientos funcionales del proyecto y se puede
+desplegar y destruir en Azure con un solo comando, con todos los secretos en Key Vault.
+
+% ------------------------------------------------------------------ referencias
+\section*{Referencias}
+\addcontentsline{toc}{section}{Referencias}
+\begin{enumerate}[label={[\arabic*]},leftmargin=2.2em]\small
+\item H. Krawczyk, M. Bellare y R. Canetti, \emph{HMAC: Keyed-Hashing for Message Authentication}, RFC 2104, 1997.
+\item H. Krawczyk y P. Eronen, \emph{HMAC-based Extract-and-Expand Key Derivation Function (HKDF)}, RFC 5869, 2010.
+\item M. Jones, J. Bradley y N. Sakimura, \emph{JSON Web Signature (JWS)}, RFC 7515, 2015.
+\item M. Jones, \emph{JSON Web Algorithms (JWA)}, RFC 7518, 2015.
+\item M. Jones y N. Sakimura, \emph{JSON Web Key (JWK) Thumbprint}, RFC 7638, 2015.
+\item T. Pornin, \emph{Deterministic Usage of DSA and ECDSA}, RFC 6979, 2013.
+\item D. Cooper \emph{et al.}, \emph{Internet X.509 Public Key Infrastructure Certificate and CRL Profile}, RFC 5280, 2008.
+\item M. Nystrom y B. Kaliski, \emph{PKCS \#10: Certification Request Syntax Specification}, RFC 2986, 2000.
+\item A. Biryukov, D. Dinu, D. Khovratovich y S. Josefsson, \emph{Argon2 Memory-Hard Function}, RFC 9106, 2021.
+\item M. Dworkin, \emph{Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM)}, NIST SP 800-38D, 2007.
+\item NIST, \emph{Digital Signature Standard (DSS)}, FIPS 186-5, 2023.
+\item D. M'Raihi \emph{et al.}, \emph{TOTP: Time-Based One-Time Password Algorithm}, RFC 6238, 2011.
+\item Redis, \emph{SET} y \emph{Scripting with Lua}, documentación oficial, redis.io.
+\item Stripe, \emph{Check the webhook signatures}, documentación oficial, docs.stripe.com.
+\end{enumerate}
+
+% ------------------------------------------------------------------ anexos
+\clearpage
+\appendix
+\section{Matriz de cumplimiento de requerimientos funcionales}
+
+La matriz lista los 56 requerimientos del proyecto con el módulo que los cubre y la prueba principal que los
+demuestra. Las filas del Módulo 2 están sombreadas.
+
+{\small
+\begin{longtable}{L{1.3cm} L{1.1cm} L{6.2cm} L{5.4cm}}
+\toprule
+\textbf{RF} & \textbf{Módulo} & \textbf{Requerimiento} & \textbf{Evidencia} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{RF} & \textbf{Módulo} & \textbf{Requerimiento} & \textbf{Evidencia} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+RF-01 & M1 & Registro de compradores & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-02 & M1 & Login con JWT ES256 y refresh token & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-03 & M1 & Refresh rotativo con detección de reúso & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-04 & M1 & Logout y revocación de sesiones & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-05 & M1 & Roles buyer, admin, staff & {\footnotesize\path{identity/tests/test_users.py}} \\
+RF-06 & M1 & Administración de usuarios y roles & {\footnotesize\path{identity/tests/test_users.py}} \\
+RF-07 & M1 & Contraseñas con Argon2id (PBKDF2 alternativo) & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-08 & M1 & Publicación de JWKS por kid & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-09 & M1 & Hash de identidad HMAC-SHA256(pepper, user\_id) & {\footnotesize\path{identity/tests/test_users.py}} \\
+RF-10 & M1 & CA raíz ECDSA P-256 & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-11 & M1 & CA intermedias por propósito & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-12 & M1 & Firma de CSR PKCS\#10 por perfil & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-13 & M1 & Extensiones X.509 correctas & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-14 & M1 & Revocación y CRL firmada & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-15 & M1 & Publicación de la cadena de certificados & {\footnotesize\path{identity/tests/test_pki.py}} \\
+RF-16 & M1 & Enrolamiento de escáneres & {\footnotesize\path{identity/tests/test_devices.py}} \\
+RF-17 & M1 & Revocación de dispositivos & {\footnotesize\path{identity/tests/test_devices.py}} \\
+RF-18 & M1 & Bitácora de eventos de seguridad & {\footnotesize\path{identity/tests/test_auth.py}} \\
+RF-19 & M5 & Recepción asíncrona de boletos & {\footnotesize\path{wallet/tests/test_recepcion.py}} \\
+RF-20 & M5 & Billetera digital & {\footnotesize\path{wallet/tests/test_listado.py}} \\
+RF-21 & M5 & Almacenamiento local cifrado AES-GCM & {\footnotesize\path{frontend/tests/}} \\
+RF-22 & M5 & Verificación de firma offline & {\footnotesize\path{scripts/e2e.py}} \\
+RF-23 & M5 & QR dinámico con HMAC-SHA256 & {\footnotesize\path{wallet/tests/test_qr.py}} \\
+RF-24 & M5 & Rotación de 15 s con contador & {\footnotesize\path{wallet/tests/test_qr.py}} \\
+RF-25 & M5 & Medidas anticaptura & {\footnotesize Prueba de lectura del QR con el barrido} \\
+RF-26 & M3 & Acuerdo de llave ECDH + HKDF & {\footnotesize\path{payments/tests/test_handshake_orden.py}} \\
+RF-27 & M3 & Pedido cifrado AES-256-GCM & {\footnotesize\path{payments/tests/test_handshake_orden.py}} \\
+RF-28 & M3 & Total calculado en servidor y orden pendiente & {\footnotesize\path{payments/tests/test_handshake_orden.py}} \\
+RF-29 & M3 & Intento de cobro en Stripe Sandbox & {\footnotesize\path{payments/tests/test_pagos_webhook.py}} \\
+RF-30 & M3 & Formulario seguro de tarjeta & {\footnotesize\path{payments/tests/test_pagos_webhook.py}} \\
+RF-31 & M3 & Webhook con firma HMAC & {\footnotesize\path{payments/tests/test_pagos_webhook.py}} \\
+RF-32 & M3 & Idempotencia de pagos & {\footnotesize\path{payments/tests/test_pagos_webhook.py}} \\
+RF-33 & M3 & Aviso a M4 y M2 según el pago & {\footnotesize\path{payments/tests/test_pagos_webhook.py}} \\
+RF-34 & M6 & Escaneo del QR & {\footnotesize\path{access/tests/test_dispositivo.py}} \\
+RF-35 & M6 & Verificación de la firma ECDSA & {\footnotesize\path{access/tests/test_validar.py}} \\
+RF-36 & M6 & Validación de la ventana de 15 s & {\footnotesize\path{access/tests/test_validar.py}} \\
+RF-37 & M6 & Estado de acceso (anti-reingreso) & {\footnotesize\path{access/tests/test_validar.py}} \\
+RF-38 & M6 & Veredicto visual & {\footnotesize\path{access/tests/test_validar.py}} \\
+RF-39 & M6 & Registro inmutable de auditoría & {\footnotesize\path{access/tests/test_bitacora.py}} \\
+RF-40 & M6 & Panel de aforo en tiempo real & {\footnotesize\path{access/tests/test_aforo.py}} \\
+\rowcolor{amarillo}RF-41 & M2 & Administración de cartelera y aforo & {\footnotesize\path{catalog/tests/test_eventos.py}} \\
+\rowcolor{amarillo}RF-42 & M2 & Consulta de cartelera y disponibilidad & {\footnotesize\path{catalog/tests/test_eventos.py}} \\
+\rowcolor{amarillo}RF-43 & M2 & Mapa interactivo del auditorio & {\footnotesize\path{catalog/tests/test_eventos.py}} \\
+\rowcolor{amarillo}RF-44 & M2 & Bloqueo temporal de asientos & {\footnotesize\path{catalog/tests/test_bloqueos.py}} \\
+\rowcolor{amarillo}RF-45 & M2 & Comprobante de bloqueo firmado & {\footnotesize\path{catalog/tests/test_bloqueos.py}} \\
+\rowcolor{amarillo}RF-46 & M2 & Firma de integridad del mapa & {\footnotesize\path{catalog/tests/test_mapa_ws.py}} \\
+\rowcolor{amarillo}RF-47 & M2 & Actualización de disponibilidad en vivo & {\footnotesize\path{catalog/tests/test_mapa_ws.py}} \\
+\rowcolor{amarillo}RF-48 & M2 & Liberación automática y sincronización & {\footnotesize\path{catalog/tests/test_expiracion.py}} \\
+RF-49 & M4 & Recepción de solicitudes de emisión & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-50 & M4 & Payload canónico del boleto & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-51 & M4 & Asignación de ticketId & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-52 & M4 & Hash SHA-256 del payload & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-53 & M4 & Persistencia del boleto & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-54 & M4 & Reintentos idempotentes & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-55 & M4 & Un boleto por asiento & {\footnotesize\path{issuance/tests/test_emision.py}} \\
+RF-56 & M4 & Verificación de JWS & {\footnotesize\path{issuance/tests/test_verificacion.py}} \\
+\end{longtable}
+}
+
+\section{Plan de trabajo del Módulo 2}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Actividades del Módulo 2.}
+\label{tab:gantt}
+\begin{tabularx}{\textwidth}{Y L{1.6cm} L{1.6cm} L{3.4cm}}
+\toprule
+\textbf{Actividad} & \textbf{Inicio} & \textbf{Fin} & \textbf{Responsable} \\
+\midrule
+Arquitectura del módulo y contratos con M3, M4 y M6 & 27 oct & 3 nov & Tech Lead \\
+Modelo de amenazas y política criptográfica del módulo & 28 oct & 3 nov & Cripto y Security \\
+Modelo de datos EVENTO, ZONA y ASIENTO & 29 oct & 3 nov & Backend A \\
+Diseño del mapa interactivo del auditorio & 29 oct & 3 nov & Frontend \\
+Administración de eventos y cartelera (RF-41, RF-42) & 4 nov & 11 nov & Backend A \\
+Bloqueo atómico de asientos en Redis (RF-44) & 9 nov & 16 nov & Backend A, Cripto y Security \\
+lock\_token HMAC y verificación para M3 y M4 (RF-45) & 12 nov & 18 nov & Cripto y Security, Backend B \\
+Mapa firmado y WebSocket en tiempo real (RF-46, RF-47) & 16 nov & 23 nov & Backend B, Cripto y Security \\
+Liberación automática y sincronización con pagos (RF-48) & 18 nov & 24 nov & Backend B \\
+Mapa interactivo en la interfaz (RF-43) & 9 nov & 24 nov & Frontend \\
+Pruebas unitarias y de concurrencia & 11 nov & 25 nov & QA y DevOps \\
+Pipeline de CI y contenedores & 18 nov & 25 nov & QA y DevOps \\
+Acordar contrato de API con los Tech Leads de M3, M4 y M6 & 25 nov & 27 nov & Tech Lead \\
+Integración con los módulos de los otros equipos & 30 nov & 4 dic & Backend B, Tech Lead \\
+Despliegue en Azure y prueba de destrucción y recreación & 30 nov & 2 dic & QA y DevOps \\
+Prueba con Stripe Sandbox real (llaves de prueba) & 1 dic & 2 dic & Backend B \\
+Pruebas de punta a punta y de carga & 2 dic & 4 dic & QA y DevOps \\
+RNF y casos de uso en el documento del proyecto (amarillo) & 25 nov & 27 nov & Tech Lead, Cripto y Security \\
+Diagramas de arquitectura y de base de datos & 25 nov & 27 nov & Tech Lead, Backend A \\
+Preparar presentación y ensayo & 2 dic & 4 dic & Frontend, Tech Lead \\
+Revisión del módulo & 7 dic & 7 dic & Todo el equipo \\
+Presentación ante jurado & 8 dic & 8 dic & Todo el equipo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

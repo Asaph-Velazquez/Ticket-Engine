@@ -1,0 +1,34 @@
+erDiagram
+    EVENTO ||--o{ ZONA : tiene
+    EVENTO ||--o{ ASIENTO : tiene
+    ZONA ||--o{ ASIENTO : agrupa
+    EVENTO {
+        uuid id PK
+        string nombre
+        text descripcion
+        date fecha
+        time hora_inicio
+        time hora_fin "CHECK fin posterior a inicio"
+        string estado "BORRADOR, PUBLICADO o CANCELADO"
+        string imagen_url "opcional, solo http o https"
+        timestamptz creado_en
+    }
+    ZONA {
+        uuid id PK
+        uuid evento_id FK
+        string nombre "UNIQUE por evento"
+        int precio_centavos "CHECK mayor que 0"
+        string color "hex RRGGBB en mayusculas"
+    }
+    ASIENTO {
+        uuid id PK
+        uuid evento_id FK
+        uuid zona_id FK "FK compuesta con evento_id"
+        string fila "1 o 2 letras"
+        int numero "UNIQUE evento, fila, numero"
+        string estado "DISPONIBLE, BLOQUEADO o VENDIDO"
+        int version "sube en cada cambio"
+        string bloqueado_por "sub del JWT, nunca se expone"
+        uuid lock_jti "jti del bloqueo, extra al contrato"
+        uuid ticket_id "UNIQUE, obligatorio si VENDIDO"
+    }

@@ -1,0 +1,3 @@
+# Además de boletos_common (fastapi, sqlalchemy, psycopg, httpx, cryptography, PyJWT, pydantic)
+# Base de zonas horarias para zoneinfo en imágenes sin /usr/share/zoneinfo (exp del boleto en hora de CDMX).
+tzdata>=2024.1

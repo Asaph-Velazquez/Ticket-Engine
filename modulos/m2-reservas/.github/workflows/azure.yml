@@ -1,0 +1,115 @@
+# Desplegar o quitar el sistema en Azure desde GitHub (manual). Usa los MISMOS scripts que en local
+# (scripts/azure-up.sh / azure-down.sh), OIDC sin contraseñas y estado de Terraform remoto en un
+# Storage Account. Configuración de una sola vez: docs/DESPLIEGUE.md §8.
+name: Azure (desplegar / quitar)
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "up = desplegar o actualizar · down = destruir todo"
+        type: choice
+        options: [up, down]
+        default: up
+        required: true
+      confirmar:
+        description: "Para 'down' escribe DESTRUIR"
+        type: string
+        required: false
+      always_on:
+        description: "Todas las apps con 1 réplica mínima (día de la demo)"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write # token OIDC para azure/login y Terraform
+  contents: read
+
+concurrency:
+  group: azure-despliegue
+  cancel-in-progress: false
+
+jobs:
+  azure:
+    name: azure ${{ inputs.accion }}
+    runs-on: ubuntu-latest
+    environment: azure
+    timeout-minutes: 75
+    env:
+      # Terraform (provider y backend azurerm) con OIDC.
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "1"
+      TF_BACKEND_CONFIG: ${{ github.workspace }}/backend.hcl
+      # Los runners tienen Docker: no depende de ACR Tasks (bloqueado en algunas suscripciones de estudiante).
+      BUILD_MODE: docker
+      TFSTATE_RESOURCE_GROUP: ${{ vars.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ vars.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_CONTAINER: ${{ vars.TFSTATE_CONTAINER || 'tfstate' }}
+      TF_VAR_always_on: ${{ inputs.always_on }}
+      TF_VAR_location: ${{ vars.AZURE_LOCATION || 'mexicocentral' }}
+      TF_VAR_prefix: ${{ vars.BOLETOS_PREFIX || 'boletos' }}
+      # JSON con los object IDs que deben poder leer/escribir secretos (el SP de CI y tu usuario).
+      TF_VAR_kv_secret_officer_ids: ${{ vars.KV_SECRET_OFFICER_IDS || '[]' }}
+      TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
+      TF_VAR_stripe_publishable_key: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
+      TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+    steps:
+      - name: Confirmación para destruir
+        if: inputs.accion == 'down' && inputs.confirmar != 'DESTRUIR'
+        run: |
+          echo "::error::Para destruir escribe DESTRUIR en el campo 'confirmar'."
+          exit 1
+
+      - name: Variables requeridas
+        run: |
+          faltan=0
+          for v in ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID TFSTATE_RESOURCE_GROUP TFSTATE_STORAGE_ACCOUNT; do
+            if [ -z "${!v}" ]; then echo "::error::Falta la variable del environment 'azure' para $v (docs/DESPLIEGUE.md §8)"; faltan=1; fi
+          done
+          exit $faltan
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+        with:
+
+          persist-credentials: false
+
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false # el wrapper rompe `terraform output -raw` dentro de los scripts
+
+      - name: Backend remoto de Terraform
+        run: |
+          cat > backend.hcl <<EOF
+          resource_group_name  = "${TFSTATE_RESOURCE_GROUP}"
+          storage_account_name = "${TFSTATE_STORAGE_ACCOUNT}"
+          container_name       = "${TFSTATE_CONTAINER}"
+          key                  = "boletos.tfstate"
+          use_oidc             = true
+          use_azuread_auth     = true
+          EOF
+
+      - name: Desplegar
+        if: inputs.accion == 'up'
+        run: scripts/azure-up.sh --yes
+
+      - name: Destruir
+        if: inputs.accion == 'down'
+        run: scripts/azure-down.sh --yes
+
+      - name: Resumen
+        if: success() && inputs.accion == 'up'
+        run: |
+          url="$(terraform -chdir=infra/terraform output -raw gateway_url)"
+          echo "### Desplegado: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "Contraseñas demo: Key Vault \`$(terraform -chdir=infra/terraform output -raw key_vault_name)\` (admin-password, staff-password)." >> "$GITHUB_STEP_SUMMARY"

@@ -11,6 +11,9 @@ import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.type.LogicalType;
+import com.ticketengine.crypto.CertificateChainService;
+import com.ticketengine.crypto.QrSessionKeyDeriver;
+import com.ticketengine.crypto.RevocationListRelay;
 import com.ticketengine.crypto.TicketCryptoService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
@@ -35,6 +38,31 @@ public class TicketConfiguration {
             @Value("${ticket.private-key:/run/keys/private.pem}") String privateKey,
             @Value("${ticket.public-key:/run/keys/public.pem}") String publicKey) {
         return TicketCryptoService.load(Path.of(privateKey), Path.of(publicKey));
+    }
+
+    /**
+     * Certificado de la llave de firma emitido por la PKI del Módulo 1 (perfil event-signing) y su cadena.
+     * Los escribe el enrolamiento m4-pki-enroll en un volumen aparte (/run/pki); sin ellos M4 firma como antes.
+     * Variables: TICKET_PKI_CERTIFICATE, TICKET_PKI_CHAIN.
+     */
+    @Bean
+    public CertificateChainService certificateChainService(
+            TicketCryptoService crypto, Clock clock,
+            @Value("${ticket.pki.certificate:/run/pki/certificate.pem}") String certificate,
+            @Value("${ticket.pki.chain:/run/pki/ca-chain.pem}") String chain) {
+        return new CertificateChainService(crypto, Path.of(certificate), Path.of(chain), clock);
+    }
+
+    /** Reenvío de la CRL del Módulo 1 para la Wallet (TICKET_PKI_CRL_URL, p. ej. http://m1-auth:8000/pki/crl; vacío = deshabilitado). */
+    @Bean
+    public RevocationListRelay revocationListRelay(
+            CertificateChainService chain, Clock clock, @Value("${ticket.pki.crl-url:}") String crlUrl) {
+        return new RevocationListRelay(crlUrl, chain, clock);
+    }
+
+    @Bean
+    public QrSessionKeyDeriver qrSessionKeyDeriver(@Value("${ticket.qr-session-secret}") String secret) {
+        return new QrSessionKeyDeriver(secret);
     }
 
     @Bean

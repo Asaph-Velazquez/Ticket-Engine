@@ -1,0 +1,730 @@
+openapi: 3.1.0
+info:
+  title: 'Módulo 2: Cartelera, asientos y bloqueo'
+  description: Contrato REST del Módulo 2 (generado desde el servicio). El WebSocket
+    /ws/eventos/{id} se describe en docs/CONTRATOS.md §4.
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      tags:
+      - salud
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /api/eventos:
+    post:
+      tags:
+      - eventos
+      summary: Crear evento (admin)
+      description: Crea el evento en BORRADOR con sus zonas y genera todos los asientos
+        (RF-41).
+      operationId: crear_evento_api_eventos_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventoIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Crear Evento Api Eventos Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - eventos
+      summary: Cartelera
+      description: 'RF-42: solo eventos PUBLICADO. `?todos=1` (incluye BORRADOR y
+        CANCELADO) exige rol admin.'
+      operationId: listar_eventos_api_eventos_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: todos
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Todos
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Listar Eventos Api Eventos Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/eventos/{evento_id}:
+    put:
+      tags:
+      - eventos
+      summary: Editar campos generales (admin)
+      operationId: editar_evento_api_eventos__evento_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventoUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Editar Evento Api Eventos  Evento Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - eventos
+      summary: Detalle del evento
+      operationId: detalle_evento_api_eventos__evento_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Detalle Evento Api Eventos  Evento Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/eventos/{evento_id}/publicar:
+    post:
+      tags:
+      - eventos
+      summary: Publicar evento (admin)
+      operationId: publicar_evento_api_eventos__evento_id__publicar_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Publicar Evento Api Eventos  Evento Id  Publicar Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/eventos/{evento_id}/cancelar:
+    post:
+      tags:
+      - eventos
+      summary: Cancelar evento (admin)
+      operationId: cancelar_evento_api_eventos__evento_id__cancelar_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Cancelar Evento Api Eventos  Evento Id  Cancelar Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/eventos/{evento_id}/mapa:
+    get:
+      tags:
+      - eventos
+      summary: Snapshot firmado del mapa
+      description: 'RF-46: `sig = b64u(HMAC-SHA256(MAP_HMAC_KEY, canonical(payload)))`,
+        `kid` identifica la llave.
+
+
+        Ojo: el navegador NO puede verificar esta firma (no tiene la llave maestra).
+        La pueden verificar los servicios
+
+        que comparten MAP_HMAC_KEY. Para el navegador, el mapa verificable es el `snapshot`
+        del WebSocket (RF-47).'
+      operationId: mapa_evento_api_eventos__evento_id__mapa_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Mapa Evento Api Eventos  Evento Id  Mapa Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/asientos/bloquear:
+    post:
+      tags:
+      - asientos
+      summary: Bloquear de 1 a 6 asientos (todo o nada)
+      description: El dueño del bloqueo es SIEMPRE el `sub` del JWT verificado; nunca
+        un campo enviado por el cliente.
+      operationId: bloquear_api_asientos_bloquear_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BloqueoIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Bloquear Api Asientos Bloquear Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/asientos/liberar:
+    post:
+      tags:
+      - asientos
+      summary: Liberar un bloqueo propio
+      operationId: liberar_api_asientos_liberar_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockTokenIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Liberar Api Asientos Liberar Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /internal/lock-tokens/verify:
+    post:
+      tags:
+      - interno
+      summary: Verificar lock_token (M3, M4)
+      operationId: verificar_internal_lock_tokens_verify_post
+      parameters:
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockTokenIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Verificar Internal Lock Tokens Verify Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/asientos/liberar:
+    post:
+      tags:
+      - interno
+      summary: Liberar por pago fallido (M3)
+      operationId: liberar_internal_asientos_liberar_post
+      parameters:
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiberarInternoIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Liberar Internal Asientos Liberar Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/asientos/vendido:
+    post:
+      tags:
+      - interno
+      summary: Marcar VENDIDO definitivo (M4)
+      operationId: vendido_internal_asientos_vendido_post
+      parameters:
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendidoIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Vendido Internal Asientos Vendido Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/eventos/{evento_id}/capacidad:
+    get:
+      tags:
+      - interno
+      summary: Capacidad y vendidos (M6)
+      operationId: capacidad_internal_eventos__evento_id__capacidad_get
+      parameters:
+      - name: evento_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Evento Id
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Capacidad Internal Eventos  Evento Id  Capacidad Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    BloqueoIn:
+      properties:
+        evento_id:
+          type: string
+          format: uuid
+          title: Evento Id
+        asiento_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          maxItems: 6
+          minItems: 1
+          title: Asiento Ids
+      additionalProperties: false
+      type: object
+      required:
+      - evento_id
+      - asiento_ids
+      title: BloqueoIn
+      description: 'RF-44: de 1 a 6 asientos de un mismo evento.'
+    EventoIn:
+      properties:
+        nombre:
+          type: string
+          maxLength: 120
+          minLength: 3
+          title: Nombre
+        descripcion:
+          type: string
+          maxLength: 2000
+          title: Descripcion
+          default: ''
+        fecha:
+          type: string
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          title: Fecha
+        hora_inicio:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          title: Hora Inicio
+        hora_fin:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          title: Hora Fin
+        imagen_url:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Imagen Url
+        zonas:
+          items:
+            $ref: '#/components/schemas/ZonaIn'
+          type: array
+          maxItems: 20
+          minItems: 1
+          title: Zonas
+      additionalProperties: false
+      type: object
+      required:
+      - nombre
+      - fecha
+      - hora_inicio
+      - hora_fin
+      - zonas
+      title: EventoIn
+      description: 'RF-41: alta de evento. Siempre nace en BORRADOR (el estado no
+        se acepta del cliente).'
+    EventoUpdate:
+      properties:
+        nombre:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 3
+          - type: 'null'
+          title: Nombre
+        descripcion:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Descripcion
+        fecha:
+          anyOf:
+          - type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+          - type: 'null'
+          title: Fecha
+        hora_inicio:
+          anyOf:
+          - type: string
+            pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          - type: 'null'
+          title: Hora Inicio
+        hora_fin:
+          anyOf:
+          - type: string
+            pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          - type: 'null'
+          title: Hora Fin
+        imagen_url:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Imagen Url
+      additionalProperties: false
+      type: object
+      title: EventoUpdate
+      description: 'PUT /api/eventos/{id}: solo campos generales. Zonas, precios y
+        asientos NO se editan (cambiarlos con
+
+        bloqueos o ventas vivas alteraría lo que el comprador vio y lo que se cobró).'
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    LiberarInternoIn:
+      properties:
+        evento_id:
+          type: string
+          format: uuid
+          title: Evento Id
+        asiento_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          maxItems: 100
+          minItems: 1
+          title: Asiento Ids
+        motivo:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Motivo
+        lock_token:
+          anyOf:
+          - type: string
+            maxLength: 4096
+          - type: 'null'
+          title: Lock Token
+        usuario_id:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Usuario Id
+      additionalProperties: false
+      type: object
+      required:
+      - evento_id
+      - asiento_ids
+      - motivo
+      title: LiberarInternoIn
+      description: 'RF-48: liberación por pago fallido (M3). `lock_token`/`usuario_id`
+        son OPCIONALES y adicionales al
+
+        contrato: si llegan, solo se suelta el bloqueo de esa compra y nunca el de
+        otra persona.'
+    LockTokenIn:
+      properties:
+        lock_token:
+          type: string
+          maxLength: 4096
+          minLength: 1
+          title: Lock Token
+      additionalProperties: false
+      type: object
+      required:
+      - lock_token
+      title: LockTokenIn
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VendidoIn:
+      properties:
+        evento_id:
+          type: string
+          format: uuid
+          title: Evento Id
+        asiento_id:
+          type: string
+          format: uuid
+          title: Asiento Id
+        ticket_id:
+          type: string
+          format: uuid
+          title: Ticket Id
+        lock_token:
+          anyOf:
+          - type: string
+            maxLength: 4096
+          - type: 'null'
+          title: Lock Token
+      additionalProperties: false
+      type: object
+      required:
+      - evento_id
+      - asiento_id
+      - ticket_id
+      title: VendidoIn
+      description: 'RF-48: VENDIDO definitivo (M4). `lock_token` opcional: liga la
+        venta al bloqueo exacto que se pagó.'
+    ZonaIn:
+      properties:
+        nombre:
+          type: string
+          maxLength: 60
+          minLength: 1
+          title: Nombre
+        precio_centavos:
+          type: integer
+          maximum: 10000000.0
+          minimum: 1.0
+          title: Precio Centavos
+        color:
+          type: string
+          pattern: ^#[0-9A-Fa-f]{6}$
+          title: Color
+        filas:
+          items:
+            type: string
+          type: array
+          maxItems: 40
+          minItems: 1
+          title: Filas
+        asientos_por_fila:
+          type: integer
+          maximum: 100.0
+          minimum: 1.0
+          title: Asientos Por Fila
+      additionalProperties: false
+      type: object
+      required:
+      - nombre
+      - precio_centavos
+      - color
+      - filas
+      - asientos_por_fila
+      title: ZonaIn
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

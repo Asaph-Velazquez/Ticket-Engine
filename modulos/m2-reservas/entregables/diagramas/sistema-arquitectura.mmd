@@ -1,0 +1,26 @@
+flowchart LR
+    C["Comprador<br/>(navegador)"]
+    S["Escáner del staff<br/>(teléfono enrolado)"]
+    A["Administrador"]
+    G["Gateway nginx<br/>TLS, CSP, /internal bloqueado"]
+    C --> G
+    S --> G
+    A --> G
+    subgraph Servicios
+      M1["M1 Identidad y PKI<br/>JWT ES256, Argon2id,<br/>CA raíz + 3 intermedias"]
+      M2["M2 Cartelera y asientos<br/>Redis SET NX EX,<br/>lock_token HMAC, WebSocket"]
+      M3["M3 Pagos<br/>ECDH + HKDF + AES-GCM,<br/>Stripe, webhook HMAC"]
+      M4["M4 Emisión<br/>JWS ES256, SHA-256,<br/>idempotencia"]
+      M5["M5 Wallet<br/>SK_session HKDF,<br/>QR HMAC 15 s"]
+      M6["M6 Acceso<br/>verificación offline,<br/>bitácora encadenada"]
+    end
+    G --> M1 & M2 & M3 & M4 & M5 & M6
+    M3 -- "verifica lock_token / libera" --> M2
+    M3 -- "pago confirmado" --> M4
+    M4 -- "CSR perfil signing" --> M1
+    M4 -- "marca VENDIDO" --> M2
+    M4 -- "entrega boleto" --> M5
+    M5 -- "identity_hash" --> M1
+    M6 -- "cadena y CRL" --> M1
+    M6 -- "capacidad" --> M2
+    M6 -- "estado USADO" --> M4 & M5

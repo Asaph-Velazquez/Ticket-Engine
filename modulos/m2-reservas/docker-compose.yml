@@ -1,0 +1,184 @@
+# Sistema completo en contenedores (equivalente local del despliegue en Azure).
+#   scripts/gen-env.sh            # una vez: crea .env con secretos aleatorios
+#   docker compose up --build -d  # http://localhost:8080
+#   docker compose down           # (-v borra también la base de datos)
+# Solo se publica el gateway; PostgreSQL, Redis y los servicios quedan en la red interna.
+name: boletos
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  networks: [interna]
+
+# Variables comunes a los 6 servicios (CONTRATOS §2). Cada servicio agrega solo SUS secretos.
+x-common-env: &common-env
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Ejecuta scripts/gen-env.sh}
+  IDENTITY_URL: http://identity:8000
+  CATALOG_URL: http://catalog:8000
+  PAYMENTS_URL: http://payments:8000
+  ISSUANCE_URL: http://issuance:8000
+  WALLET_URL: http://wallet:8000
+  ACCESS_URL: http://access:8000
+  DEMO_SEED: ${DEMO_SEED:-1}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+
+x-db-ready: &db-ready
+  postgres:
+    condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-boletos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta scripts/gen-env.sh}
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [interna]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Ejecuta scripts/gen-env.sh}
+    # Solo locks con TTL y pub/sub del mapa: sin persistencia a disco.
+    command: ["sh", "-c", "exec docker-entrypoint.sh redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [interna]
+
+  # M1 — arranca primero: los demás dependen de su JWKS y su PKI.
+  identity:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: identity } }
+    image: boletos-identity:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/identity
+      PKI_KEK: ${PKI_KEK:?}
+      PEPPER: ${PEPPER:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      STAFF_EMAIL: ${STAFF_EMAIL:?}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:?}
+    depends_on:
+      <<: *db-ready
+
+  # M2
+  catalog:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: catalog } }
+    image: boletos-catalog:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/catalog
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      LOCK_HMAC_KEY: ${LOCK_HMAC_KEY:?}
+      MAP_HMAC_KEY: ${MAP_HMAC_KEY:?}
+      LOCK_TTL_SECONDS: ${LOCK_TTL_SECONDS:-600}
+    depends_on:
+      <<: *db-ready
+      redis: { condition: service_healthy }
+      identity: { condition: service_healthy }
+
+  # M3
+  payments:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: payments } }
+    image: boletos-payments:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/payments
+      PAYMENTS_KEK: ${PAYMENTS_KEK:?}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+    depends_on:
+      <<: *db-ready
+      identity: { condition: service_healthy }
+
+  # M4
+  issuance:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: issuance } }
+    image: boletos-issuance:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/issuance
+      ISSUANCE_KEK: ${ISSUANCE_KEK:?}
+    depends_on:
+      <<: *db-ready
+      identity: { condition: service_healthy }
+
+  # M5
+  wallet:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: wallet } }
+    image: boletos-wallet:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/wallet
+      QR_MASTER_KEY: ${QR_MASTER_KEY:?}
+    depends_on:
+      <<: *db-ready
+      identity: { condition: service_healthy }
+
+  # M6
+  access:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SVC: access } }
+    image: boletos-access:local
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-boletos}:${POSTGRES_PASSWORD}@postgres:5432/access
+      QR_MASTER_KEY: ${QR_MASTER_KEY:?}
+      LEDGER_KEY: ${LEDGER_KEY:?}
+    depends_on:
+      <<: *db-ready
+      identity: { condition: service_healthy }
+
+  # Gateway (nginx + SPA): el ÚNICO puerto publicado. Resuelve los servicios por DNS en cada
+  # petición, así que puede arrancar aunque alguno siga iniciando (responde 503 JSON mientras).
+  gateway:
+    build: { context: ., dockerfile: gateway/Dockerfile }
+    image: boletos-gateway:local
+    restart: unless-stopped
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      IDENTITY_URL: http://identity:8000
+      CATALOG_URL: http://catalog:8000
+      PAYMENTS_URL: http://payments:8000
+      ISSUANCE_URL: http://issuance:8000
+      WALLET_URL: http://wallet:8000
+      ACCESS_URL: http://access:8000
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      identity: { condition: service_healthy }
+      catalog: { condition: service_started }
+      payments: { condition: service_started }
+      issuance: { condition: service_started }
+      wallet: { condition: service_started }
+      access: { condition: service_started }
+    networks: [interna]
+
+networks:
+  interna: {}
+
+volumes:
+  pgdata: {}

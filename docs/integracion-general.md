@@ -1,0 +1,258 @@
+# Integración general del sistema de boletaje
+
+Rama `integracion-general`. Reúne los seis módulos del sistema en un solo despliegue Docker.
+
+## Arranque
+
+Solo se requiere Docker Desktop.
+
+```powershell
+.\sistema.ps1          # secretos + build + arranque de todos los servicios
+.\sistema.ps1 -Smoke   # prueba extremo a extremo (cartelera -> compra -> Wallet -> puerta)
+.\sistema.ps1 -Down    # detiene sin borrar volúmenes
+```
+
+| Dirección | Qué es |
+|---|---|
+| http://localhost:8088 | Portada del sistema (gateway) |
+| http://localhost:8088/checkout | Compra (M3) con login de M1 y asientos de M2 |
+| http://localhost:8088/api/eventos | Cartelera pública de M2 (JSON) |
+| http://localhost:8088/wallet/ | Wallet (M5) |
+| http://localhost:4000 | Validador de puertas y auditoría (M6) |
+| http://localhost:8000/ui/ | Administración de M1 (`admin@example.com`, contraseña en `.secrets/sistema/m1-admin-password`) |
+| http://localhost:8085 | Panel de M4 (token en `.secrets/admin-token`) |
+
+La pasarela de pago por defecto es **simulada** (`M3_PAYMENT_GATEWAY=simulado`). Para Stripe Sandbox:
+definir `M3_PAYMENT_GATEWAY=stripe`, `STRIPE_KEY`, `STRIPE_SECRET` y `STRIPE_WEBHOOK_SECRET` en `.env`
+y reenviar los webhooks de Stripe a `http://localhost:8088/api/pagos/webhook`.
+Con `M3_MOCK_M2=true` M3 vuelve a sus asientos simulados en lugar de M2.
+
+## Origen de cada módulo
+
+El código se copió en `modulos/` para poder aplicar los ajustes de integración.
+
+| Carpeta | Repositorio | Rama / commit |
+|---|---|---|
+| `modulos/m1-auth` | github.com/AlexisGD-XisKoko/m1-auth | `main` @ `c4e1619` |
+| `modulos/m2-reservas` | github.com/Vxiex11/sistema-boletos (se usa `services/catalog` + `common/`) | `main` @ `aa6047b` |
+| `modulos/m3-pagos` | github.com/andre11-ai/Modulo-3-Cripto | `master` @ `904ef7d` |
+| `modulos/m5-wallet` | github.com/chocoroldemilky/wallet-qr-STC | `main` @ `3281816` |
+| `modulos/m6` | github.com/MarinGalvanDiaz/Modulo-6-STC | `integracion` @ `2d9eb73` |
+
+El repositorio de M2 es un monorepo con versiones propias de los seis servicios; del sistema integrado
+solo forma parte su Módulo 2 (`services/catalog`) con la librería `common/`. M5 fusionó sus ramas en
+`main` (PR #6) y los ajustes de integración se aplicaron sobre esa versión.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    B[Navegador] -->|:8088| G[Gateway nginx]
+    G -->|/auth/*| M1[M1 Auth + PKI]
+    G -->|/api/eventos, /api/asientos/*, /ws/eventos/*| M2[M2 Cartelera y bloqueo]
+    G -->|/checkout, /api/pagos/*| M3[M3 Pagos]
+    G -->|/wallet/| M5[M5 Wallet estática]
+    G -->|/m4/*| M4[M4 Ticket Engine]
+    M2 -->|JWKS| M1
+    M3 -->|JWKS| M1
+    M4 -->|JWKS| M1
+    M3 -->|bloqueo con JWT del comprador, /internal/*| M2
+    M2 -->|HMAC reserva| M4
+    M3 -->|HMAC pago| M4
+    M6[M6 Validador :4000] -->|token de servicio, cada 10 s| M4
+    M1 --- DB1[(PostgreSQL boletera: esquemas auth y catalog)]
+    M2 --- DB1
+    M2 --- R2[(Redis M2)]
+    M4 --- DB4[(PostgreSQL M4)]
+    M3 --- DB3[(SQLite M3)]
+    M6 --- DB6[(PostgreSQL M6)]
+```
+
+Un solo origen (`localhost:8088`) para el recorrido del comprador evita CORS y que el navegador
+tenga que conocer direcciones internas. Cada base de datos vive en una red interna de Docker.
+
+## Flujo extremo a extremo
+
+1. **M1**: el comprador se registra o inicia sesión (`/auth/login`). Recibe un JWT ES256 de 15 min
+   (`iss=https://auth.boletera.local`, `aud=boletera-api`, `sub`=id del usuario, `role=buyer`).
+2. **M2 + M3**: el checkout muestra los asientos del evento a la venta en M2. Al elegir uno, M3 pide
+   a M2 el bloqueo con el JWT del comprador (`POST /api/asientos/bloquear`, 10 min). M2 devuelve un
+   `lock_token` HMAC ligado al `sub`; M3 lo guarda de su lado y usa su `jti` como `reservationId`.
+   En ese momento M2 envía a M4 el detalle de evento y asiento de la reserva, firmado con HMAC.
+   Antes de cobrar, M3 lo verifica con M2 (`/internal/lock-tokens/verify`): precio, evento y vigencia
+   salen de la BD de M2, no del navegador. Luego abre el túnel ECDH P-256 + HKDF + AES-GCM y crea el pago.
+3. **M3, M4 y M2**: al confirmarse el pago, M3 envía a M4 el pago firmado con HMAC-SHA256
+   (contrato de `docs/backend-contract.md`). Con la reserva de M2 y el pago de M3, M4 emite el boleto
+   inmutable con su JWS ES256 y M3 marca el asiento VENDIDO en M2 con el
+   `ticket_id` de M4 (`/internal/asientos/vendido`). Si el pago falla o vence, M3 libera ese bloqueo.
+4. **M5**: la Wallet inicia sesión en M1 y pide `GET /m4/api/wallet/me/tickets` con el JWT.
+   M4 verifica el JWT contra el JWKS de M1 y entrega solo los boletos del `sub`, con el JWS y la
+   `skSession`. La Wallet verifica el JWS con la llave pública de M4, guarda todo cifrado con
+   AES-GCM en IndexedDB y muestra el QR `ticketId.ventana.mac` que cambia cada 15 s.
+5. **M6**: descarga el padrón de M4 (`GET /api/validator/tickets`, token de servicio). En la puerta
+   verifica el JWS (ECDSA P-256), el HMAC del QR con la `skSession`, la ventana de ±1 y el consumo
+   único atómico (`VALID`, `REPLAY`, `FAKE`, `ALREADY_USED`), y sella cada lectura en su cadena de hashes.
+
+## Decisiones de integración
+
+**La firma del boleto es el JWS de M4.** M5 y M6 verificaban una firma propia sobre
+`{date,event,seat,ticketId,titular}` canonizado. Ahora, cuando `signatureECDSA` es un JWS compacto,
+ambos verifican ES256 sobre `header.payload` con la llave pública de M4 y comparan los claims con los
+datos mostrados o registrados. Los boletos de demostración de M5 y M6 siguen funcionando con su formato.
+
+**`SK_session` la deriva M4.** Ningún módulo la entregaba (M4 decía que era de M5; M6 suponía que M4
+la guardaba). M5 es solo cliente y M6 la necesita para validar el QR. M4 la deriva sin tocar su
+tabla inmutable:
+
+```text
+SK_session = base64url( HMAC-SHA256( qr-session-secret, "m5-qr-session-v1|" + ticketId ) )
+```
+
+Solo la reciben el titular autenticado con M1 y el validador con su token. El secreto maestro
+(`.secrets/qr-session-secret`) nunca sale de M4. Rotarlo invalida los QR de todos los boletos.
+
+**El titular se identifica con M1.** La ruta de servicio `GET /api/wallet/{buyerId}/tickets` exige un
+token compartido que un navegador no puede guardar de forma segura. La nueva ruta
+`GET /api/wallet/me/tickets` toma el `buyerId` del `sub` del JWT verificado (solo ES256, `kid` del JWKS
+de M1, `iss`/`aud` exactos, `exp`/`nbf` con 60 s de tolerancia).
+
+**M2 cumple el papel de M2 en el contrato de M4.** M4 emite al unir la reserva (de M2) y el pago (de M3).
+Se adaptó M2 para enviar su mensaje a M4 al confirmar cada bloqueo, con el secreto de reservas de M4.
+En el diseño original de su repositorio, M4 verificaba el `lock_token` y marcaba VENDIDO; aquí eso lo
+hace M3, que es quien guarda el `lock_token` y recibe el `ticket_id` de M4. M3 compra un asiento por orden;
+si un bloqueo de M2 agrupa varios asientos, M2 envía una reserva por asiento (`<jti>:1`, `<jti>:2`…).
+
+## Cambios por módulo
+
+### M4 (este repositorio)
+- `config/M1JwtVerifier.java`: verificación del access token de M1 con su JWKS (caché 10 min).
+- `crypto/QrSessionKeyDeriver.java`: derivación de la `SK_session`.
+- `AdminAuthenticationFilter`: rutas `/api/wallet/me/tickets` (JWT de M1) y `/api/validator/tickets`
+  (nuevo secreto `validator-token`). Los tres tokens deben ser distintos.
+- `WalletService`/`WalletController`: `skSession` solo en la ruta del titular; padrón paginado para M6.
+- Secretos nuevos en `docker/bootstrap.sh`: `validator-token` y `qr-session-secret` (se generan solos).
+- Variables: `TICKET_M1_JWKS_URL` (vacía = ruta del titular deshabilitada, 503), `TICKET_M1_ISSUER`, `TICKET_M1_AUDIENCE`.
+- Pruebas: `M1JwtVerifierTest` y `IntegrationRoutesEndToEndTest` (JWKS de M1 simulado con un servidor HTTP local).
+
+### M1
+Sin cambios de código. Se usa su `00_init.sql` (BD `boletera`, esquema y roles por módulo) con secretos
+generados en `.secrets/sistema/`. `ENABLE_DEV_STUB=false` en el sistema integrado.
+
+### M2
+- `common/boletos_common/auth.py`: acepta por defecto los JWT del M1 oficial (`iss=https://auth.boletera.local`,
+  `aud=boletera-api`), configurables con `JWT_ISSUER`/`JWT_AUDIENCE`.
+- `app/m4.py` (nuevo): al confirmar un bloqueo envía `POST /webhooks/reservations/confirmed` a M4 con
+  `X-Reservation-Timestamp`/`X-Reservation-Signature`, en segundo plano y con reintentos (M4 es idempotente).
+  `reservationId` = `jti` del `lock_token`, `seatId` = `FILA-NUMERO`, fechas en UTC.
+- `app/config.py`: `TICKET_ENGINE_URL` (vacía = sin aviso, como antes), `M4_RESERVATION_HMAC_SECRET[_FILE]`
+  y `RECINTO` (M4 exige recinto y el modelo de M2 no lo guarda; M3 usa el mismo valor).
+- Prueba nueva `tests/test_aviso_m4.py` (firma, formato, varios asientos, sin URL). Suite de M2: 100/100.
+- Corre en la BD `boletera`, esquema `catalog` (ADR-0003 de M1), como `m2_owner` porque crea sus tablas
+  y su trigger al arrancar. Redis propio en red interna. `DEMO_SEED=1` crea "Noche de Jazz ESCOM" (176 asientos).
+- No se usa su `entrypoint.sh`: llega con CRLF al clonar en Windows y solo arranca el Redis embebido de Azure.
+- Gateway: `/api/eventos`, `/api/asientos/*` y el WebSocket `/ws/eventos/*`. `/internal/*` nunca se expone.
+
+### M3
+- Banderas separadas: `M3_MOCK_M1`, `M3_MOCK_M2`, `M3_MOCK_M4` (por defecto heredan `M3_USE_MOCKS`).
+- M1: rol `buyer` en minúsculas (M1 nunca emite `BUYER`), validación de `iss`/`aud`, solo ES256.
+- M2: `M2CatalogClient` (cartelera, bloqueo con el JWT del comprador, verificación del `lock_token`,
+  VENDIDO con el `ticket_id` de M4, liberación). Liberar (`/api/pagos/asientos/expirar`) exige el JWT del dueño.
+  Con M2 real, M3 ya no envía la reserva a M4 (la envía M2); con `M3_MOCK_M2=true` sí.
+- M4: la URL era `/api/webhooks/payment-confirmed` sin firma; ahora `/webhooks/payments/confirmed`
+  y `/webhooks/reservations/confirmed` con sus HMAC; `paidAt` en UTC con `Z`.
+- `PaymentOutcomeService` compartido por el webhook de Stripe y la nueva pasarela simulada
+  (`POST /api/pagos/simulado/confirmar`, solo el dueño de la orden).
+- Checkout con login de M1 (token solo en memoria); `X-Mock-Buyer-Id` solo se acepta con M1 simulado.
+- 12 asientos simulados extra (`B-01`…`B-12`) para el modo simulado, `Dockerfile` y `docker-entrypoint.sh`.
+
+### M5
+- Base: su `main` actualizado (login con M1, rediseño y borrado de la wallet al cerrar sesión).
+- `cripto.js`: `verifyJws`; `wallet.js`: verifica el JWS de M4 y que los claims coincidan con lo mostrado.
+- `api-m4.js`: descarga de boletos de M4 al entrar (`enterWallet`); `config.js` lee `window.WALLET_ENV`
+  (`env.js`, que sirve el gateway). Sin `env.js` conserva su modo de prueba.
+- El formulario de login usa `method="post"`: si el JS falla, las credenciales no quedan en la URL.
+- Estado `VENCIDO` (lo envía M4) y prueba `tests/cripto/jws.mjs`.
+
+### M6
+- `m4Sync.js`: sincroniza el padrón de M4 cada 10 s (`/api/integration/m4`, `/api/integration/m4/sync`).
+- `db.upsertM4Tickets`: guarda el JWS, la `skSession` y la llave de M4; conserva el estado de puerta.
+  La migración de arranque ya no vuelve a firmar los boletos que vienen de M4.
+- `cryptoEngine.verifyTicketSignature`: verificación del JWS ES256.
+- `Dockerfile` (con `npm install`: su `package-lock.json` no coincide con `package.json`).
+- Se dejó de versionar `backend/data/ledger_store.json` (ver hallazgos).
+
+## Segunda fase: todos los módulos conectados entre sí
+
+Cinco frentes que faltaban, desarrollados en paralelo y verificados juntos al final.
+
+### 1. M6 usa las cuentas y los dispositivos de M1
+- Los operadores de puerta entran con su cuenta `staff` o `admin` de M1 (`POST /api/auth/login` de M6 reenvía a
+  M1, verifica el JWT con su JWKS y exige el rol). M6 emite entonces su propia sesión de puerta (8 h, sesión única
+  por operador) y cada 5 min revalida con el refresh token de M1: si M1 desactiva la cuenta o cambia el rol, la
+  sesión cae. Un comprador (`buyer`) recibe 403.
+- `POST /api/access/validate` exige sesión de operador cuando `M1_BASE_URL` está definida.
+- Registro de escáneres: el admin de M1 genera un código; el escáner (panel web, llave P-256 no extraíble en
+  IndexedDB) envía CSR + código vía `POST /api/auth/device/enroll`; al iniciar sesión firma un reto y M6 valida su
+  certificado con la cadena y la CRL de M1. `M6_REQUIRE_DEVICE=true` lo vuelve obligatorio. La app Expo entra con
+  cuenta de M1 pero no puede enrolarse (React Native no trae WebCrypto).
+- Archivos: `m6/backend/src/m1Client.js` (nuevo), `authService.js`, rutas de auth en `server.js`, panel y App Expo.
+
+### 2. El aforo de M6 sale de M2
+- `m6/backend/src/m2Sync.js` lee de M2 el evento a la venta (o `M2_EVENTO_ID`), sus zonas y la capacidad cada
+  30 s; si M2 cae conserva el último dato bueno. Cada boleto de M4 queda en la zona real de su asiento.
+- El panel muestra el evento de M2, zonas con su color, capacidad, vendidos (M2) y personas dentro (M6).
+
+### 3. El ingreso en puerta regresa a M4 y a la Wallet
+- M4: tabla nueva de solo inserción `ticket_entries` (`DB/migrations/003-ticket-entries.sql`) y
+  `POST /api/validator/tickets/{ticketId}/entries` (token del validador; idempotente; 404/409). La Wallet devuelve
+  `status: "USADO"` y el padrón del validador `USED` con puerta y hora (anti-passback entre varias instancias de M6).
+- M6 informa cada VALID en segundo plano con reintentos y concilia en cada sincronización (`src/m4Usage.js`).
+- M5 muestra el boleto como utilizado y no genera QR.
+
+### 4. La llave de M4 la certifica la PKI de M1
+- El servicio de una sola ejecución `m4-pki-enroll` (`integracion/scripts/m4-pki-enroll.py`) genera un CSR con la
+  llave existente de M4 (nunca la reemplaza), lo firma M1 con el perfil `event-signing` y guarda certificado y
+  cadena en el volumen `m4_pki`. Es idempotente y renueva antes de vencer.
+- M4 publica `x5c` en su JWKS y `GET /pki/chain`, `/pki/chain.pem`, `/pki/crl` (reenvío de la CRL de M1).
+- M6 y la Wallet (mismo verificador X.509 en JS) aceptan la llave de M4 solo si encadena hasta la raíz de M1
+  fijada por su huella, tiene el uso de firma de eventos, está vigente y no aparece en la CRL. Revocar el
+  certificado de M4 en M1 vuelve FAKE sus boletos en la puerta y los marca inválidos en la Wallet.
+  Reenrolar: `docker compose -f docker-compose.yml -f docker-compose.sistema.yml run --rm -e M4_PKI_FORCE=1 m4-pki-enroll`.
+
+### 5. Checkout con mapa en vivo y varios asientos
+- El checkout de M3 se conecta al WebSocket de M2 y verifica con WebCrypto la firma HMAC de cada mensaje antes de
+  repintar; reconecta con espera creciente.
+- Se compran de 1 a 6 asientos en una orden: un bloqueo de M2, un boleto de M4 por asiento
+  (`paymentId` `<pago>:n`, `reservationId` `<jti>:n`) y cada asiento VENDIDO con su `ticket_id`.
+
+## Verificación
+
+- `.\sistema.ps1 -Smoke` (`integracion/scripts/smoke.mjs`): 20/20 pasos. Comprador y operador staff en M1;
+  cartelera y mapa en vivo firmado de M2; compra de 1 asiento y de 2 asientos en una orden (3 boletos en M4,
+  3 asientos VENDIDO y repintados en el mapa); JWS y `skSession` en la Wallet; certificado de M4 que encadena con
+  la raíz de M1; M6 exige sesión y rechaza al comprador; `REPLAY` / `FAKE` / `VALID` / `ALREADY_USED`; el ingreso
+  vuelve a M4 (Wallet `USADO`); aforo de M6 con el evento y la zona de M2; cerrar sesión revoca el token.
+- `integracion/scripts/revocacion.mjs` (fase `revocar`, reenrolar, fase `despues`): revocar en M1 el certificado de
+  M4 hace FAKE sus boletos en M6; tras reenrolar, el mismo boleto vuelve a ser VALID.
+- Pruebas por módulo sobre el código combinado: M4 Gradle 70 aprobadas (1 omitida), M2 pytest 100/100, M5
+  `npm test` 217 (cripto, JWS, PKI, storage, integración y sesión), M6 `test_m4_usage.js` 5/5 y `test_m4_pki.js` 9/9.
+- En el navegador: Wallet con la cadena de M1 y boleto `USADO`; panel de M6 con login de M1 y aforo de M2.
+- Sin verificar: el modo sin conexión de la Wallet (el navegador integrado de la app no registra el service worker),
+  la app Expo de M6 en un teléfono y el pago con Stripe real (se usa la pasarela simulada).
+
+## Hallazgos para los equipos
+
+- **M6:** su repositorio versiona `backend/data/ledger_store.json`, que contiene la llave privada PKI
+  de desarrollo, y también `backend/node_modules`. Conviene quitarlos del historial y rotar esa llave.
+- **M6:** `/api/tickets/*/reset`, `/api/integration/*/sync` y `/api/audit/*` no piden autenticación.
+  Para la demo sirve; en puerta real no.
+- **M1:** la CRL se sirve desde caché hasta la siguiente revocación, así que su `nextUpdate` queda vencido tras
+  24 h sin revocaciones (M5 y M6 toleran 168 h). La TTP no publica CRL de la raíz.
+- **M3:** el log `crypto_tunnel.log` escribe en claro los metadatos del comprador y parte de la llave
+  AES derivada. Es útil para exponer el túnel, pero no debe quedarse así fuera de la demo.
+- **M2:** su repositorio trae versiones propias de los seis módulos con otro contrato (`iss=boletos-identity`,
+  rutas `/api/auth/*`, etc.). Hay que acordar cuál es la versión oficial de cada módulo; aquí solo se usa su M2.
+- **M2:** si el bloqueo vence entre el cobro y la emisión, M2 rechaza el VENDIDO (otro comprador pudo tomar
+  el asiento) y queda en el log de M3. Conviene volver a verificar el `lock_token` justo antes de cobrar.
+- La Wallet exige HTTPS fuera de `localhost` (regla de `auth.js`): para probar desde un celular en la LAN
+  hace falta TLS en el gateway.

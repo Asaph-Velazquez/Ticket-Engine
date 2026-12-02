@@ -1,0 +1,20 @@
+{
+  "name": "Wallet Digital - Módulo 5",
+  "short_name": "Wallet",
+  "description": "Consulta tus boletos y muestra el QR dinámico, también sin conexión.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "icons": [
+    {
+      "src": "src/img/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# Contexto de build = raíz del repo (docker compose, az acr build, CI).
+# Mantenerlo pequeño acelera `az acr build` (sube el contexto a Azure en cada imagen)
+# y evita meter secretos o datos locales en las imágenes.
+.git
+.github
+.dev
+.env
+.env.*
+services/**/.env*
+common/**/.env*
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.venv
+**/venv
+**/node_modules
+frontend/dist
+services/*/tests
+infra
+docs
+*.tfstate
+*.tfstate.*
+*.log
