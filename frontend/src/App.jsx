@@ -173,8 +173,8 @@ function TicketPreview({ ticket, onVerify, notify }) {
         <div className="empty-icon">
           <Icon name="ticket" />
         </div>
-        <p className="eyebrow">TU BOLETO, EN UN SOLO LUGAR</p>
-        <h2>La próxima entrada empieza aquí.</h2>
+        <p className="eyebrow">Vista previa</p>
+        <h2>Aquí verás el boleto</h2>
         <p>
           Emite un boleto sandbox o selecciona uno del registro para ver su
           pase, código QR y firma digital.
@@ -193,16 +193,16 @@ function TicketPreview({ ticket, onVerify, notify }) {
     <div className="preview-stack">
       <article className="ticket-pass" aria-label="Boleto emitido">
         <header className="pass-header">
-          <span className="eyebrow">TICKET ENGINE / ENTRADA DIGITAL</span>
+          <span className="eyebrow">Boleto digital</span>
           <span className="pass-status">{ticket.status}</span>
           <h2>{ticket.eventName}</h2>
           <p>{ticket.venue}</p>
         </header>
         <div className="pass-main">
           <div>
-            <span className="label-small">FECHA Y HORA LOCAL</span>
+            <span className="label-small">Fecha y hora</span>
             <strong>{formatDate(ticket.eventStartsAt)}</strong>
-            <span className="label-small seat-label">ASIENTO</span>
+            <span className="label-small seat-label">Asiento</span>
             <div className="seat-number">{ticket.seatId}</div>
           </div>
           <div className="qr-wrap" data-testid="qr-code">
@@ -219,7 +219,7 @@ function TicketPreview({ ticket, onVerify, notify }) {
         </div>
         <footer className="pass-footer">
           <div>
-            <span className="label-small">IDENTIFICADOR DEL BOLETO</span>
+            <span className="label-small">Identificador del boleto</span>
             <code data-testid="ticket-id">{ticket.ticketId}</code>
           </div>
           <span>
@@ -337,8 +337,8 @@ function VerifyPanel({ value, setValue, system }) {
     <section className="panel verifier">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">VERIFICACIÓN INDEPENDIENTE</p>
-          <h2>Comprueba lo que recibiste.</h2>
+          <p className="eyebrow">Verificación</p>
+          <h2>Comprueba la firma de un boleto</h2>
         </div>
         <Icon name="shield" />
       </div>
@@ -641,15 +641,15 @@ export default function App() {
   const titles = {
     emission: [
       "Emisión de boletos",
-      "Del pago confirmado a una entrada firmada.",
+      "Cuando se confirma un pago, aquí se emite y firma cada boleto.",
     ],
     tickets: [
       "Registro de boletos",
-      "Un registro inmutable, una firma por entrada.",
+      "Todos los boletos emitidos. Ninguno se puede modificar ni borrar.",
     ],
     verification: [
       "Verificación de firma",
-      "La confianza también se puede comprobar.",
+      "Pega el código de un boleto para comprobar que lo firmó esta boletera.",
     ],
   };
   return (
@@ -664,7 +664,7 @@ export default function App() {
           </span>
         </a>
         <div className="sidebar-line" />
-        <span className="nav-label">ESPACIO DE TRABAJO</span>
+        <span className="nav-label">Espacio de trabajo</span>
         <nav aria-label="Navegación principal">
           {[
             ["emission", "Emisión", "ticket"],
@@ -725,8 +725,7 @@ export default function App() {
         <main>
           <section className="page-heading">
             <div>
-              <p className="eyebrow">CONFIANZA, EN CADA ENTRADA</p>
-              <h1>{titles[view][0]}</h1>
+                            <h1>{titles[view][0]}</h1>
               <p>{titles[view][1]}</p>
             </div>
             <span
@@ -795,8 +794,8 @@ export default function App() {
               <section className="panel login-card">
                 <div className="section-heading">
                   <div>
-                    <p className="eyebrow">ACCESO RESTRINGIDO</p>
-                    <h2>Entra a tu consola.</h2>
+                    <p className="eyebrow">Acceso del equipo</p>
+                    <h2>Entra a la consola</h2>
                   </div>
                   <Icon name="lock" />
                 </div>
@@ -833,7 +832,7 @@ export default function App() {
               <section className="panel registry">
                 <div className="section-heading">
                   <div>
-                    <p className="eyebrow">HISTORIAL INMUTABLE</p>
+                    <p className="eyebrow">Registro</p>
                     <h2>Entradas emitidas</h2>
                   </div>
                   <button
@@ -918,11 +917,10 @@ export default function App() {
               <section className="panel emission-panel">
                 <div className="section-heading">
                   <div>
-                    <p className="eyebrow">NUEVA EMISIÓN SANDBOX</p>
-                    <h2>Prepara una entrada.</h2>
+                    <p className="eyebrow">Emisión de prueba</p>
+                    <h2>Emite un boleto de prueba</h2>
                   </div>
-                  <span className="step-mark">01 / 01</span>
-                </div>
+                                  </div>
                 <p className="muted">
                   Simula una confirmación de pago. El boleto se firma y persiste
                   realmente; no se cobra dinero.

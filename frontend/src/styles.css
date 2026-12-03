@@ -99,8 +99,9 @@ code {
   min-height: 100vh;
 }
 .sidebar {
-  background: #142e2a;
-  color: #d7e4de;
+  background: #ffffff;
+  color: #18332e;
+  border-right: 1px solid #dde6e1;
   padding: 33px 22px 26px;
   display: flex;
   flex-direction: column;
@@ -118,8 +119,8 @@ code {
   letter-spacing: -0.6px;
 }
 .brand-symbol {
-  background: #d5eee4;
-  color: #143d30;
+  background: #188358;
+  color: #ffffff;
   display: grid;
   place-items: center;
   width: 39px;
@@ -132,20 +133,20 @@ code {
 }
 .brand small {
   display: block;
-  font-size: 9px;
-  letter-spacing: 2.6px;
-  color: #88a79c;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: #6c8379;
   margin-top: 4px;
 }
 .sidebar-line {
   height: 1px;
-  background: #304a43;
+  background: #e3ebe7;
   margin: 32px 0;
 }
 .nav-label {
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  color: #8ba69c;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: #6c8379;
   padding-left: 14px;
   margin-bottom: 14px;
 }
@@ -156,7 +157,7 @@ code {
   width: 100%;
   border-radius: 8px;
   background: transparent;
-  color: #a6beb4;
+  color: #4b6359;
   font-size: 14px;
   padding: 14px;
   text-align: left;
@@ -164,12 +165,13 @@ code {
   position: relative;
 }
 .nav-item.active {
-  color: #e8f9ef;
-  background: #28483e;
+  color: #0f5a3b;
+  background: #e2f2ea;
+  font-weight: 600;
 }
 .nav-item:hover {
-  background: #25453d;
-  color: white;
+  background: #eef5f1;
+  color: #18332e;
 }
 .nav-item svg {
   width: 19px;
@@ -178,7 +180,7 @@ code {
 .nav-dot {
   width: 5px;
   height: 5px;
-  background: #a9dfbf;
+  background: #188358;
   border-radius: 50%;
   margin-left: auto;
 }
@@ -190,9 +192,9 @@ code {
   display: flex;
   gap: 12px;
   align-items: center;
-  color: #c6dbd0;
+  color: #4b6359;
   font-size: 12px;
-  border-top: 1px solid #304a43;
+  border-top: 1px solid #e3ebe7;
   padding-top: 24px;
 }
 .sidebar-note svg {
@@ -200,14 +202,14 @@ code {
 }
 .sidebar-note small {
   display: block;
-  color: #88a79c;
+  color: #6c8379;
   font-size: 10px;
   margin-top: 5px;
 }
 .sidebar-bottom > a {
   display: block;
   margin-top: 25px;
-  color: #9ab6a9;
+  color: #4b6359;
   font-size: 11px;
   text-decoration: none;
 }
@@ -275,9 +277,9 @@ main {
   margin: 0;
 }
 .eyebrow {
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  font-weight: 650;
+  font-size: 13px;
+  letter-spacing: 0;
+  font-weight: 600;
   color: #658175;
   margin-bottom: 10px;
 }
@@ -575,8 +577,8 @@ main {
   position: relative;
 }
 .pass-header > .eyebrow {
-  font-size: 8px;
-  letter-spacing: 1.6px;
+  font-size: 12px;
+  letter-spacing: 0;
   display: block;
   margin-bottom: 25px;
   padding-right: 65px;
@@ -598,7 +600,7 @@ main {
   position: absolute;
   top: 22px;
   right: 22px;
-  font-size: 8px;
+  font-size: 11px;
   background: #f9fcf7;
   border: 1px solid #c3d7be;
   color: #437345;
@@ -633,8 +635,8 @@ main {
   right: -11px;
 }
 .label-small {
-  font-size: 8px;
-  letter-spacing: 1.4px;
+  font-size: 12px;
+  letter-spacing: 0;
   color: #85957f;
   display: block;
   margin-bottom: 10px;
@@ -668,7 +670,7 @@ main {
   border-radius: 5px;
 }
 .qr-wrap small {
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.3px;
   color: #97a28e;
 }
@@ -683,15 +685,15 @@ main {
   min-width: 0;
 }
 .pass-footer code {
-  font-size: 9px;
+  font-size: 12px;
   color: #73836d;
   display: block;
   overflow-wrap: anywhere;
 }
 .pass-footer .label-small {
-  font-size: 7px;
+  font-size: 11px;
   margin-bottom: 6px;
-  letter-spacing: 1px;
+  letter-spacing: 0;
 }
 .pass-footer > span {
   font-size: 12px;
@@ -700,7 +702,7 @@ main {
   flex-shrink: 0;
 }
 .pass-footer > span small {
-  font-size: 8px;
+  font-size: 11px;
   color: #91a089;
 }
 .ticket-actions {
@@ -814,7 +816,7 @@ main {
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  font-size: 9px;
+  font-size: 12px;
   color: #9aa799;
   padding-top: 30px;
   margin-top: 18px;
@@ -878,7 +880,7 @@ main {
   color: #85947e;
 }
 .list-info code {
-  font-size: 8px;
+  font-size: 11px;
   margin-top: 5px;
   color: #a1ac9b;
 }
@@ -1042,7 +1044,7 @@ main {
     height: 35px;
   }
   .brand small {
-    font-size: 8px;
+    font-size: 11px;
   }
   .nav-item {
     font-size: 12px;
@@ -1050,9 +1052,9 @@ main {
     gap: 9px;
   }
   .nav-label {
-    font-size: 8px;
+    font-size: 11px;
     padding-left: 8px;
-    letter-spacing: 1px;
+    letter-spacing: 0;
   }
   .sidebar-bottom {
     padding: 20px 7px 0;
@@ -1062,10 +1064,10 @@ main {
     gap: 8px;
   }
   .sidebar-note small {
-    font-size: 9px;
+    font-size: 12px;
   }
   .sidebar-bottom > a {
-    font-size: 9px;
+    font-size: 12px;
   }
   .emission-layout {
     grid-template-columns: 1fr;
@@ -1084,7 +1086,7 @@ main {
     align-items: start;
   }
   .mode-badge {
-    font-size: 8px;
+    font-size: 11px;
     padding: 6px 9px;
   }
   .metrics > div {
@@ -1097,10 +1099,10 @@ main {
     font-size: 22px;
   }
   .metrics em {
-    font-size: 9px;
+    font-size: 12px;
   }
   .metrics small {
-    font-size: 9px;
+    font-size: 12px;
   }
   .breadcrumb {
     font-size: 10px;
@@ -1109,7 +1111,7 @@ main {
     gap: 12px;
   }
   .api-status {
-    font-size: 9px;
+    font-size: 12px;
   }
   .field input[type="datetime-local"] {
     font-size: 12px;
@@ -1127,6 +1129,8 @@ main {
     height: auto;
     position: relative;
     padding: 18px 20px 12px;
+    border-right: 0;
+    border-bottom: 1px solid #dde6e1;
   }
   .brand {
     font-size: 18px;
@@ -1138,7 +1142,7 @@ main {
   .brand small {
     display: inline;
     margin-left: 10px;
-    font-size: 8px;
+    font-size: 11px;
     vertical-align: middle;
   }
   .sidebar-line,
@@ -1170,7 +1174,7 @@ main {
     padding: 0 20px;
   }
   .breadcrumb {
-    font-size: 9px;
+    font-size: 12px;
   }
   .breadcrumb span {
     padding: 0 5px;
@@ -1179,10 +1183,10 @@ main {
     gap: 10px;
   }
   .topbar .text-button {
-    font-size: 9px;
+    font-size: 12px;
   }
   .api-status {
-    font-size: 8px;
+    font-size: 11px;
     gap: 5px;
   }
   .api-status i {
@@ -1197,7 +1201,7 @@ main {
     margin-bottom: 23px;
   }
   .page-heading .eyebrow {
-    font-size: 8px;
+    font-size: 11px;
   }
   .page-heading > div > p:last-child {
     font-size: 11px;
@@ -1205,7 +1209,7 @@ main {
   .mode-badge {
     display: inline-block;
     margin-top: 16px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .metrics {
     gap: 8px;
@@ -1216,7 +1220,7 @@ main {
     border-radius: 8px;
   }
   .metrics span {
-    font-size: 8px;
+    font-size: 11px;
     margin-bottom: 8px;
   }
   .metrics strong {
@@ -1226,10 +1230,10 @@ main {
   .metrics em {
     display: block;
     margin: 3px 0 0;
-    font-size: 8px;
+    font-size: 11px;
   }
   .metrics small {
-    font-size: 8px;
+    font-size: 11px;
     line-height: 1.6;
     margin-top: 6px;
   }
@@ -1264,7 +1268,7 @@ main {
     gap: 10px;
   }
   .fine-print {
-    font-size: 9px;
+    font-size: 12px;
   }
   .pass-header {
     padding: 24px;
@@ -1284,13 +1288,13 @@ main {
     font-size: 29px;
   }
   .label-small {
-    font-size: 7px;
+    font-size: 11px;
   }
   .pass-footer {
     padding: 23px;
   }
   .pass-footer code {
-    font-size: 8px;
+    font-size: 11px;
   }
   .pass-footer > span {
     font-size: 10px;
@@ -1304,7 +1308,7 @@ main {
   }
   .workspace-footer {
     display: block;
-    font-size: 8px;
+    font-size: 11px;
     line-height: 2.4;
     margin-top: 24px;
     padding-top: 20px;
