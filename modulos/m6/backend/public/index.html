@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ticketmaster • Control de Acceso y Auditoría (Módulo 6)</title>
+  <title>Control de acceso · Validación en la puerta</title>
   <script src="/socket.io/socket.io.js"></script>
+  <link rel="stylesheet" href="/css/camera-scanner.css" />
   <style>
     :root {
       --tm-blue: #026cdf;
@@ -252,6 +253,7 @@
     .status-banner.VALID { background: var(--valid); }
     .status-banner.REPLAY { background: var(--replay); }
     .status-banner.FAKE { background: var(--fake); }
+    .status-banner.WRONG_EVENT, .status-banner.EVENT_UNAVAILABLE { background: #92400e; }
     .status-banner.ALREADY_USED { background: var(--used); }
 
     .kpi-row {
@@ -367,6 +369,7 @@
     .tag.VALID { background: var(--valid); }
     .tag.REPLAY { background: var(--replay); }
     .tag.FAKE { background: var(--fake); }
+    .tag.WRONG_EVENT, .tag.EVENT_UNAVAILABLE { background: #92400e; }
     .tag.ALREADY_USED { background: var(--used); }
     .mono {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -374,16 +377,79 @@
       color: var(--muted);
     }
   </style>
+  <!-- Capa de diseño de la integración general: paleta común del sistema, textos sin mayúsculas forzadas,
+       resultado de la lectura siempre visible y secciones en pestañas. -->
+  <style>
+    @font-face { font-family: 'Manrope'; src: url('fonts/manrope.woff2') format('woff2'); font-weight: 400 800; font-display: swap; }
+    :root {
+      color-scheme: light;
+      --tm-blue: #2b54d9; --tm-blue-dark: #2143b5;
+      --bg: #eef2f7; --card: #ffffff; --border: #d9dfe8; --text: #18212f; --muted: #5b6577;
+      --valid: #137a4b; --replay: #a86400; --fake: #c2362b; --used: #2143b5;
+    }
+    body { font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+    label, th, .kpi-tile .lbl, .event-stat .lbl, .tm-pass-eyebrow, .tm-seat-bar .lbl { text-transform: none; letter-spacing: 0; }
+    label { font-size: 0.85rem; font-weight: 600; color: var(--text); }
+    .kpi-tile .lbl, .event-stat .lbl { font-size: 0.8rem; font-weight: 600; }
+    th { font-size: 0.8rem; font-weight: 600; }
+    .muted { color: var(--muted); }
+    .btn:focus-visible, .tab:focus-visible, .mode-pill:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid rgba(43,84,217,.35); outline-offset: 2px; }
+
+    header { background: var(--card); color: var(--text); border-bottom: 1px solid var(--border); box-shadow: none; padding: 14px 32px; }
+    .brand { align-items: center; }
+    .brand-logo { font-size: 1.2rem; font-style: normal; font-weight: 800; letter-spacing: -0.01em; }
+    .brand-sub { color: var(--muted); opacity: 1; }
+    .header-pill { background: #f2f5f9; color: var(--muted); border: 1px solid var(--border); }
+
+    .result-wrap { max-width: 1260px; margin: 20px auto 0; padding: 0 24px; }
+    .status-banner { margin-bottom: 0; padding: 20px 24px; border-radius: 18px; }
+    .status-banner.IDLE { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .result-kicker { font-size: 0.82rem; font-weight: 600; opacity: 0.85; }
+    .result-title { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; margin-top: 2px; }
+    .result-msg { font-size: 0.98rem; margin-top: 4px; max-width: 70ch; }
+    .result-tech { font-size: 0.75rem; opacity: 0.8; margin-top: 8px; max-width: 90ch; }
+    .result-side { text-align: right; min-width: 110px; }
+    .result-latency { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .result-latency-lbl { font-size: 0.75rem; opacity: 0.8; }
+
+    .tabs { max-width: 1260px; margin: 20px auto 0; padding: 0 24px; display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+    .tab { font: inherit; font-size: 0.95rem; font-weight: 600; color: var(--muted); background: none; border: 0; padding: 10px 16px; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--tm-blue); border-bottom-color: var(--tm-blue); }
+
+    .container { display: block; margin-top: 22px; }
+    .tab-panel[data-panel="lector"] { display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start; }
+    .tab-panel[hidden] { display: none !important; }
+    @media (max-width: 980px) { .tab-panel[data-panel="lector"] { grid-template-columns: 1fr; } }
+
+    .card-title { font-size: 1.05rem; font-weight: 800; }
+    .card-hint { color: var(--muted); font-size: 0.9rem; margin: 4px 0 16px; }
+    .card-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    .card-figure { color: var(--tm-blue); font-weight: 700; font-size: 0.9rem; }
+    .controls-card .controls-box { padding: 0; }
+    .mode-pills { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .mode-pill { font: inherit; font-size: 0.85rem; font-weight: 600; padding: 10px 8px; border-radius: 10px; }
+    .btn { font: inherit; font-size: 0.9rem; font-weight: 700; }
+    .btn-compact { flex: 0 0 auto; padding: 8px 14px; }
+    details.more { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+    details.more summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; font-weight: 600; margin-bottom: 10px; }
+    .verify-result { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 0.9rem; }
+    .verify-result.ok { background: #e4f4ec; color: #0d5c38; }
+    .verify-result.bad { background: #fbe9e7; color: #8c2a22; }
+    .table-wrap { overflow-x: auto; }
+    .tm-pass-top { background: var(--tm-blue); }
+    .tm-seat-bar { background: var(--tm-blue-dark); }
+  </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <span class="brand-logo">ticketmaster</span>
-      <span class="brand-sub">SafeTix™ Validator & Libro Mayor de Auditoría (Módulo 6)</span>
+      <span class="brand-logo">Control de acceso</span>
+      <span class="brand-sub">Validación de boletos en la puerta</span>
     </div>
     <div class="header-pills">
-      <div class="header-pill" id="lanIpPill">IP Celular: Cargando...</div>
-      <div class="header-pill" id="chainPill">Hash-Chain: Íntegra</div>
+      <div class="header-pill" id="lanIpPill" title="Dirección para conectar la app del escáner">App del escáner: …</div>
+      <div class="header-pill" id="chainPill">Registro íntegro</div>
     </div>
   </header>
 
@@ -399,7 +465,10 @@
     .op-chip { display: inline-block; padding: 3px 10px; border-radius: 99px; background: #eff6ff; color: var(--tm-blue); font-size: 0.72rem; font-weight: 700; }
     .op-msg { flex: 1 1 100%; font-size: 0.8rem; color: var(--muted); }
     .op-msg.err { color: var(--fake); font-weight: 600; }
-    .op-device { flex: 1 1 100%; border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; font-size: 0.8rem; }
+    .op-device { flex: 1 1 100%; border-top: 1px dashed var(--border); padding-top: 10px; font-size: 0.85rem; }
+    .op-device > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+    .op-device[open] { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .op-device[open] > summary { flex: 1 1 100%; margin-bottom: 4px; }
     [hidden] { display: none !important; }
   </style>
   <section class="op-bar" id="opBar" hidden>
@@ -437,114 +506,164 @@
 
       <div class="op-msg" id="opMsg"></div>
 
-      <div class="op-device" id="opDeviceBox" hidden>
+      <details class="op-device" id="opDeviceBox" hidden>
+        <summary>Usar este navegador como escáner registrado (opcional)</summary>
         <div style="flex: 1 1 100%;" id="opDeviceInfo"></div>
         <div class="op-field" id="opEnrollField">
-          <label for="opEnrollCode">Código de enrolamiento de M1</label>
-          <input id="opEnrollCode" autocomplete="off" placeholder="Lo genera el admin en M1 (/devices/enrollment-codes)" />
+          <label for="opEnrollCode">Código de registro</label>
+          <input id="opEnrollCode" autocomplete="off" placeholder="Te lo da el administrador" />
         </div>
-        <button class="btn btn-outline" type="button" id="opEnrollBtn" onclick="M6Auth.enroll()">Enrolar este navegador como escáner</button>
+        <button class="btn btn-outline" type="button" id="opEnrollBtn" onclick="M6Auth.enroll()">Registrar este navegador</button>
         <button class="btn btn-outline" type="button" id="opForgetBtn" hidden onclick="M6Auth.forgetDevice()">Olvidar escáner</button>
+      </details>
+    </div>
+  </section>
+
+  <!-- RESULTADO DE LA ÚLTIMA LECTURA: siempre visible, en lenguaje simple -->
+  <section class="result-wrap">
+    <div class="status-banner IDLE" id="lastScanBanner" role="status" aria-live="polite">
+      <div class="result-main">
+        <div class="result-kicker">Última lectura</div>
+        <div class="result-title" id="bannerTitle">Listo para leer</div>
+        <div class="result-msg" id="bannerMsg">Escanea el código QR del boleto con la app o usa el lector de esta página.</div>
+        <div class="result-tech" id="bannerTech" hidden></div>
+      </div>
+      <div class="result-side">
+        <div class="result-latency" id="bannerLatency">— ms</div>
+        <div class="result-latency-lbl">tiempo de respuesta</div>
       </div>
     </div>
   </section>
 
+  <!-- PESTAÑAS -->
+  <nav class="tabs" role="tablist" aria-label="Secciones del validador">
+    <button class="tab active" role="tab" aria-selected="true" data-tab="lector">Lector</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="aforo">Aforo</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="registro">Registro</button>
+  </nav>
+
   <div class="container">
-    <!-- IZQUIERDA: BOLETO DIGITAL SAFETIX™ PARA ESCANEAR CON EL IPHONE -->
-    <div class="tm-pass">
-      <div class="tm-pass-top">
-        <div class="tm-pass-eyebrow">BOLETO SAFETIX™ • ECDSA P-256</div>
-        <div class="tm-pass-title" id="passEventName">Cargando evento…</div>
-        <div class="tm-pass-venue" id="passEventVenue"></div>
+    <!-- PESTAÑA: LECTOR de la Wallet y demostración opcional -->
+    <div class="tab-panel" data-panel="lector">
+      <section class="card camera-card" aria-labelledby="cameraTitle">
+        <h2 class="card-title" id="cameraTitle">Escanear boleto de la Wallet</h2>
+        <p class="card-hint">Pide al cliente que abra su boleto y apunte el QR hacia la cámara.</p>
+        <p class="card-hint" id="doorEvent" role="status">Consultando el evento autorizado para esta puerta…</p>
+        <div class="camera-viewport" id="cameraViewport" hidden>
+          <video id="cameraVideo" autoplay muted playsinline aria-label="Vista de la cámara del lector"></video>
+          <div class="camera-target" aria-hidden="true"></div>
+        </div>
+        <p class="camera-status" id="cameraStatus" role="status" aria-live="polite">Inicia sesión como operador para activar la cámara.</p>
+        <div class="camera-controls">
+          <label for="cameraSelect">Cámara</label>
+          <select id="cameraSelect" disabled><option value="">Cámara automática</option></select>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="cameraStart" type="button" disabled>Activar cámara</button>
+            <button class="btn btn-outline" id="cameraStop" type="button" hidden>Apagar cámara</button>
+            <button class="btn btn-primary" id="cameraNext" type="button" hidden>Escanear siguiente</button>
+          </div>
+        </div>
+        <p class="camera-note">Las imágenes se procesan en este navegador. Solo se envía el código leído para validar el acceso.</p>
+      </section>
+      <aside class="card camera-help">
+        <h2 class="card-title">En la puerta</h2>
+        <ol>
+          <li>Inicia sesión con tu cuenta de personal y elige tu puerta.</li>
+          <li>Activa la cámara y permite su uso en el navegador.</li>
+          <li>Encuadra el QR que el cliente muestra en la Wallet.</li>
+          <li>Espera el resultado y pulsa «Escanear siguiente» antes de atender al próximo cliente.</li>
+        </ol>
+        <p class="card-hint">El QR cambia cada 15 segundos. Pide que abran el boleto en la Wallet, con brillo suficiente en la pantalla.</p>
+      </aside>
+      <details class="camera-demo">
+        <summary>Probar con el simulador de boletos</summary>
+        <div class="camera-demo-grid">
+      <div class="tm-pass">
+        <div class="tm-pass-top">
+          <div class="tm-pass-eyebrow">Código del boleto</div>
+          <div class="tm-pass-title" id="passEventName">Cargando evento…</div>
+          <div class="tm-pass-venue" id="passEventVenue"></div>
+        </div>
+
+        <div class="tm-seat-bar">
+          <div>
+            <div class="lbl">Zona</div>
+            <div class="val" id="passSec">—</div>
+          </div>
+          <div>
+            <div class="lbl">Fila</div>
+            <div class="val" id="passRow">—</div>
+          </div>
+          <div>
+            <div class="lbl">Asiento</div>
+            <div class="val" id="passSeat">—</div>
+          </div>
+        </div>
+
+        <div class="tm-qr-body">
+          <img id="qrImage" src="" alt="Código QR del boleto seleccionado" />
+          <div class="safetix-bar">
+            <div class="safetix-fill" id="totpFill" style="width: 100%;"></div>
+          </div>
+          <div class="safetix-meta">
+            <span>El código cambia cada 15 segundos</span>
+            <strong id="totpCountdownLabel">15 s</strong>
+          </div>
+        </div>
       </div>
 
-      <div class="tm-seat-bar">
-        <div>
-          <div class="lbl">SECCIÓN</div>
-          <div class="val" id="passSec">VIP</div>
-        </div>
-        <div>
-          <div class="lbl">FILA</div>
-          <div class="val" id="passRow">A</div>
-        </div>
-        <div>
-          <div class="lbl">ASIENTO</div>
-          <div class="val" id="passSeat">01</div>
+      <div class="card controls-card">
+        <h2 class="card-title">Probar una lectura</h2>
+        <p class="card-hint">Elige un boleto y qué tipo de código quieres presentar en la puerta.</p>
+        <div class="controls-box">
+          <label for="ticketSelect">Boleto</label>
+          <select id="ticketSelect"></select>
+
+          <label>Código a presentar</label>
+          <div class="mode-pills">
+            <button class="mode-pill active" data-mode="VALID" onclick="setMode('VALID')">Código vigente</button>
+            <button class="mode-pill" data-mode="REPLAY" onclick="setMode('REPLAY')">Captura vieja</button>
+            <button class="mode-pill" data-mode="FAKE_SIGNATURE" onclick="setMode('FAKE_SIGNATURE')">Boleto alterado</button>
+            <button class="mode-pill" data-mode="FAKE_HMAC" onclick="setMode('FAKE_HMAC')">Sin la clave del titular</button>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary" onclick="simulateScanFromWeb()">Leer este código</button>
+          </div>
+          <details class="more">
+            <summary>Opciones de la demostración</summary>
+            <div class="btn-row">
+              <button class="btn btn-outline" onclick="resetSelectedTicket()">Permitir de nuevo este boleto</button>
+              <button class="btn btn-outline" onclick="resetAllTickets()">Reiniciar todos los ingresos</button>
+            </div>
+          </details>
         </div>
       </div>
-
-      <div class="tm-qr-body">
-        <img id="qrImage" src="" alt="QR SafeTix" />
-        <div class="safetix-bar">
-          <div class="safetix-fill" id="totpFill" style="width: 100%;"></div>
         </div>
-        <div class="safetix-meta">
-          <span>Escanea con tu iPhone • Rota cada 15s</span>
-          <strong id="totpCountdownLabel">15s</strong>
-        </div>
-      </div>
-
-      <div class="controls-box">
-        <label for="ticketSelect">Boleto Activo</label>
-        <select id="ticketSelect"></select>
-
-        <label>Escenario de Prueba</label>
-        <div class="mode-pills">
-          <button class="mode-pill active" data-mode="VALID" onclick="setMode('VALID')">Válido</button>
-          <button class="mode-pill" data-mode="REPLAY" onclick="setMode('REPLAY')">Replay</button>
-          <button class="mode-pill" data-mode="FAKE_SIGNATURE" onclick="setMode('FAKE_SIGNATURE')">Firma Falsa</button>
-          <button class="mode-pill" data-mode="FAKE_HMAC" onclick="setMode('FAKE_HMAC')">Sin Llave</button>
-        </div>
-
-        <div class="btn-row" style="margin-bottom: 8px;">
-          <button class="btn btn-primary" onclick="simulateScanFromWeb()">Validar Ahora</button>
-          <button class="btn btn-outline" onclick="resetSelectedTicket()">Restaurar Boleto</button>
-        </div>
-        <div class="btn-row">
-          <button class="btn btn-outline" onclick="resetAllTickets()">Restaurar Todos los Boletos</button>
-        </div>
-      </div>
+      </details>
     </div>
 
-    <!-- DERECHA: PANEL DE AFORO Y AUDITORÍA EN TIEMPO REAL -->
-    <div>
-      <div class="status-banner" id="lastScanBanner">
-        <div>
-          <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; font-weight: 700;">
-            Última Lectura en Torniquete
-          </div>
-          <div style="font-size: 1.3rem; font-weight: 900; margin-top: 2px;" id="bannerTitle">
-            Listo para Escanear
-          </div>
-          <div style="font-size: 0.85rem; opacity: 0.92; margin-top: 2px;" id="bannerMsg">
-            Apunta la cámara de tu iPhone al código QR de la izquierda.
-          </div>
-        </div>
-        <div style="text-align: right; min-width: 95px;">
-          <div style="font-size: 1.45rem; font-weight: 900;" id="bannerLatency">-- ms</div>
-          <div style="font-size: 0.72rem; opacity: 0.85;">Sub-segundo</div>
-        </div>
-      </div>
-
+    <!-- PESTAÑA: AFORO -->
+    <div class="tab-panel" data-panel="aforo" hidden>
       <div class="kpi-row">
         <div class="kpi-tile">
-          <div class="lbl">Aforo Dentro</div>
-          <div class="num" id="kpiInside" style="color: var(--tm-blue);">-- / --</div>
+          <div class="lbl">Personas dentro</div>
+          <div class="num" id="kpiInside" style="color: var(--tm-blue);">— / —</div>
         </div>
         <div class="kpi-tile">
-          <div class="lbl">Válidos</div>
+          <div class="lbl">Entradas válidas</div>
           <div class="num" id="kpiValid" style="color: var(--valid);">0</div>
         </div>
         <div class="kpi-tile">
-          <div class="lbl">Replay</div>
+          <div class="lbl">Capturas rechazadas</div>
           <div class="num" id="kpiReplay" style="color: var(--replay);">0</div>
         </div>
         <div class="kpi-tile">
-          <div class="lbl">Falsos</div>
+          <div class="lbl">Boletos no válidos</div>
           <div class="num" id="kpiFake" style="color: var(--fake);">0</div>
         </div>
         <div class="kpi-tile">
-          <div class="lbl">Ya Usados</div>
+          <div class="lbl">Intentos de reingreso</div>
           <div class="num" id="kpiUsed" style="color: var(--used);">0</div>
         </div>
       </div>
@@ -560,41 +679,43 @@
         <div class="event-stats">
           <div class="event-stat"><div class="lbl">Capacidad</div><div class="num" id="eventCapacity">--</div></div>
           <div class="event-stat"><div class="lbl">Vendidos</div><div class="num" id="eventSold">--</div></div>
-          <div class="event-stat"><div class="lbl">Boletos en M6</div><div class="num" id="eventIssued">--</div></div>
+          <div class="event-stat"><div class="lbl">Boletos registrados</div><div class="num" id="eventIssued">--</div></div>
           <div class="event-stat"><div class="lbl">Personas dentro</div><div class="num" id="eventInside" style="color: var(--valid);">--</div></div>
         </div>
         <div class="event-sub" id="eventSyncInfo"></div>
       </div>
 
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong style="font-size: 0.95rem;">Ocupación del Auditorio por Sección</strong>
-          <span style="font-size: 0.82rem; color: var(--tm-blue); font-weight: 700;" id="occupancyPctLabel">0%</span>
+        <div class="card-row">
+          <h2 class="card-title">Ocupación por zona</h2>
+          <span class="card-figure" id="occupancyPctLabel">0%</span>
         </div>
         <div class="sec-grid" id="sectionsGrid"></div>
       </div>
+    </div>
 
+    <!-- PESTAÑA: REGISTRO -->
+    <div class="tab-panel" data-panel="registro" hidden>
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="card-row">
           <div>
-            <strong style="font-size: 0.95rem;">Libro Mayor de Auditoría (SHA-256 Hash-Chain)</strong>
-            <div style="font-size: 0.78rem; color: var(--muted);">Cada registro está encadenado al hash SHA-256 anterior</div>
+            <h2 class="card-title">Registro de lecturas</h2>
+            <p class="card-hint">Cada lectura queda encadenada a la anterior. Si alguien modificara una, la verificación lo detecta.</p>
           </div>
-          <button class="btn btn-outline" style="flex:0; padding: 7px 14px;" onclick="verifyChainNow()">
-            Verificar Cadena
-          </button>
+          <button class="btn btn-outline btn-compact" onclick="verifyChainNow()">Verificar registro</button>
         </div>
+        <p class="verify-result" id="verifyResult" hidden></p>
 
-        <div style="overflow-x: auto;">
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>#</th>
-                <th>Estado</th>
+                <th>Resultado</th>
                 <th>Boleto</th>
                 <th>Puerta</th>
-                <th>Tiempo</th>
-                <th>Hash SHA-256</th>
+                <th>Respuesta</th>
+                <th>Huella</th>
               </tr>
             </thead>
             <tbody id="ledgerTableBody"></tbody>
@@ -670,7 +791,7 @@
         if (!config) return;
         const viaM1 = config.identityProvider === 'M1';
         show('opBar', true);
-        $('opProvider').textContent = viaM1 ? 'Cuentas de M1 (staff / admin)' : 'Modo demo (operadores locales de M6)';
+        $('opProvider').textContent = viaM1 ? 'Solo personal autorizado' : 'Modo de demostración';
         show('opPinField', config.pinRequired);
         $('opPin').required = Boolean(config.pinRequired);
         show('opLoginForm', !session);
@@ -678,12 +799,12 @@
         if (session) {
           const o = session.operator;
           $('opTitle').textContent = `Operador: ${o.name}`;
-          const bound = session.deviceBinding ? ` • escáner enrolado ${o.scannerId}` : ` • escáner ${o.scannerId}`;
-          $('opSessionInfo').textContent = `${o.email || o.operatorId} • ${o.m1Role ? `rol M1 ${o.m1Role}` : o.badgeRole} • puerta ${o.gateId}${bound}`;
+          const bound = session.deviceBinding ? ' · escáner registrado' : '';
+          $('opSessionInfo').textContent = `${o.email || o.operatorId} · ${o.gateId}${bound}`;
         } else {
           $('opTitle').textContent = config.operatorSessionRequired
             ? 'Inicia sesión para validar boletos'
-            : 'Sesión del operador (opcional en modo demo)';
+            : 'Sesión del personal (opcional en la demostración)';
         }
         const d = device();
         show('opDeviceBox', config.deviceEnrollmentAvailable && !session);
@@ -697,6 +818,7 @@
           : config.deviceRequired
             ? 'Este validador exige un escáner enrolado en M1: pide al admin un código de enrolamiento.'
             : 'Opcional: enrola este navegador como escáner de M1 para ligar la sesión a un dispositivo.';
+        window.dispatchEvent(new Event('m6:session-changed'));
       }
 
       async function deviceProof(email) {
@@ -734,7 +856,7 @@
           $('opPassword').value = '';
           $('opPin').value = '';
           show('opForceBtn', false);
-          msg(data.security.identityProvider === 'M1' ? 'Sesión iniciada con tu cuenta de M1.' : 'Sesión iniciada (modo demo).');
+          msg('');
           render();
         } catch (err) {
           msg(err.message, true);
@@ -757,8 +879,8 @@
 
       async function enroll() {
         const code = $('opEnrollCode').value.trim();
-        if (!code) { msg('Escribe el código de enrolamiento que generó el admin en M1.', true); return; }
-        if (!window.isSecureContext || !crypto.subtle) { msg('El enrolamiento requiere HTTPS o localhost (WebCrypto).', true); return; }
+        if (!code) { msg('Escribe el código de registro que te dio el administrador.', true); return; }
+        if (!window.isSecureContext || !crypto.subtle) { msg('Para registrar el escáner abre esta página con HTTPS o desde localhost.', true); return; }
         $('opEnrollBtn').disabled = true;
         msg('Generando llave P-256 y CSR…');
         try {
@@ -770,10 +892,10 @@
           await idbOp('readwrite', (s) => s.put(keyPair, 'scanner'));
           store.set(localStorage, LS_DEVICE, { deviceId: data.deviceId, name: data.name, certSerial: data.certSerial, certificatePem: data.certificatePem });
           $('opEnrollCode').value = '';
-          msg('Escáner enrolado en M1. Inicia sesión para ligar tu sesión a este dispositivo.');
+          msg('Listo, este navegador quedó registrado como escáner. Inicia sesión.');
           render();
         } catch (err) {
-          msg(`No se pudo enrolar: ${err.message}`, true);
+          msg(`No se pudo registrar el escáner: ${err.message}`, true);
         } finally {
           $('opEnrollBtn').disabled = false;
         }
@@ -782,7 +904,7 @@
       async function forgetDevice() {
         await idbOp('readwrite', (s) => s.delete('scanner')).catch(() => {});
         store.set(localStorage, LS_DEVICE, null);
-        msg('Se borró la llave del escáner de este navegador (el admin puede revocarlo en M1).');
+        msg('Este navegador ya no está registrado como escáner.');
         render();
       }
 
@@ -804,6 +926,12 @@
       function headers() {
         return session ? { Authorization: `Bearer ${session.jwtToken}` } : {};
       }
+      function canValidate() {
+        return Boolean(config && (!config.operatorSessionRequired || session));
+      }
+      function gateId() {
+        return session?.operator?.gateId || $('opGate').value.trim() || 'PUERTA-NORTE-01';
+      }
       function handleUnauthorized(res) {
         if (res.status === 401 && session) clear('Tu sesión de operador expiró o fue revocada. Vuelve a iniciar sesión.', true);
         else if (res.status === 401) msg('Inicia sesión como operador para validar boletos.', true);
@@ -815,7 +943,7 @@
       }
 
       init();
-      return { login, logout, enroll, forgetDevice, headers, handleUnauthorized, onRevoked, scannerId };
+      return { login, logout, enroll, forgetDevice, headers, handleUnauthorized, onRevoked, scannerId, canValidate, gateId };
     })();
   </script>
 
@@ -842,7 +970,7 @@
     async function init() {
       const healthRes = await fetch('/api/health').then(r => r.json());
       document.getElementById('lanIpPill').textContent =
-        `IP iPhone: ${healthRes.network.recommendedMobileApiUrl}`;
+        `App del escáner: ${healthRes.network.recommendedMobileApiUrl}`;
 
       await loadTickets(true);
       const dash = await fetch('/api/audit/dashboard').then(r => r.json());
@@ -861,8 +989,8 @@
       tickets.forEach(t => {
         const opt = document.createElement('option');
         opt.value = t.ticketId;
-        const tag = t.status === 'USED' ? '[Usado]' : '[Disponible]';
-        opt.textContent = `${tag} ${t.ticketId} — ${t.section} ${t.row}-${t.seat} (${t.buyerName})`;
+        const tag = t.status === 'USED' ? 'Ya entró' : 'Sin usar';
+        opt.textContent = `${t.section} ${t.row}-${t.seat} · ${tag} · ${t.ticketId.slice(0, 8)}`;
         select.appendChild(opt);
       });
 
@@ -912,7 +1040,7 @@
       const secLeft = windowSec - secInto;
       const pct = (secLeft / windowSec) * 100;
 
-      document.getElementById('totpCountdownLabel').textContent = `${secLeft}s`;
+      document.getElementById('totpCountdownLabel').textContent = `${secLeft} s`;
       document.getElementById('totpFill').style.width = `${pct}%`;
 
       if (currentQrStep !== null && step !== currentQrStep) {
@@ -920,21 +1048,35 @@
       }
     }
 
-    async function simulateScanFromWeb() {
-      if (!lastQrEnvelopeString) return;
+    async function validateQrFromWeb(qrData, { signal } = {}) {
+      if (!M6Auth.canValidate()) throw new Error('Inicia sesión como operador para validar boletos.');
       const httpRes = await fetch('/api/access/validate', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json', ...M6Auth.headers() },
         body: JSON.stringify({
-          qrData: lastQrEnvelopeString,
-          gateId: 'PUERTA-NORTE-01',
+          qrData,
+          gateId: M6Auth.gateId(),
           scannerId: M6Auth.scannerId(),
         }),
       });
       const res = await httpRes.json();
       M6Auth.handleUnauthorized(httpRes);
-
+      if (!httpRes.ok) throw new Error(res.error || res.message || 'No se pudo confirmar el acceso. Vuelve a escanear el boleto.');
       renderLastScanBanner(res);
+      return res;
+    }
+
+    async function simulateScanFromWeb() {
+      if (!lastQrEnvelopeString) return;
+      try {
+        await validateQrFromWeb(lastQrEnvelopeString);
+      } catch (err) {
+        renderLastScanBanner({ title: 'No se pudo validar', message: err.message });
+      }
+      // El resultado está arriba: si quedó fuera de la vista, se lleva a pantalla.
+      const banner = document.getElementById('lastScanBanner');
+      if (banner.getBoundingClientRect().top < 0) banner.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     async function resetSelectedTicket() {
@@ -950,20 +1092,75 @@
 
     async function verifyChainNow() {
       const res = await fetch('/api/audit/verify-chain').then(r => r.json());
-      alert(
-        res.intact
-          ? `Libro Mayor Íntegro\nBloques verificados: ${res.totalBlocks}\nÚltimo Hash SHA-256:\n${res.latestHash}`
-          : `Alerta de alteración:\n${res.reason}`
-      );
+      const out = document.getElementById('verifyResult');
+      out.hidden = false;
+      out.className = `verify-result ${res.intact ? 'ok' : 'bad'}`;
+      out.textContent = res.intact
+        ? `El registro está completo y sin cambios: ${res.totalBlocks} lecturas verificadas.`
+        : `El registro fue modificado: ${res.reason}`;
+    }
+
+    // Resultado en lenguaje simple para el personal de puerta; el detalle técnico del servidor queda debajo.
+    function plainScanResult(scan) {
+      const t = scan.ticket || {};
+      const lugar = [t.section, t.row && t.seat ? `${t.row}-${t.seat}` : (t.seatLabel || '')].filter(Boolean).join(' ');
+      const checks = scan.cryptoChecks || {};
+      switch (scan.status) {
+        case 'WRONG_EVENT':
+          return { title: 'Este boleto es para otro evento', msg: scan.message || 'No permitas el paso. Este boleto corresponde a un evento diferente.' };
+        case 'EVENT_UNAVAILABLE':
+          return { title: 'Evento de la puerta no disponible', msg: scan.message || 'Solicita ayuda a administración antes de permitir el acceso.' };
+        case 'VALID':
+          return { title: 'Adelante', msg: lugar ? `Boleto válido · ${lugar}. Su entrada quedó registrada.` : 'Boleto válido. Su entrada quedó registrada.' };
+        case 'ALREADY_USED': {
+          // El servidor dice "…registró entrada en <PUERTA> a las <hora>."; se muestran esos dos datos.
+          const m = /entrada en (\S+) a las (.+?)\.*$/.exec(scan.message || '');
+          return {
+            title: 'Este boleto ya entró',
+            msg: m ? `No permitas el paso. Entró por ${m[1]} a las ${m[2]}.` : 'No permitas el paso: este boleto ya se usó antes.',
+            hideTech: Boolean(m),
+          };
+        }
+        case 'REPLAY':
+          return { title: 'Código vencido', msg: 'Parece una captura de pantalla o un código viejo. Pide a la persona que abra su boleto en la Wallet.' };
+        case 'FAKE':
+          if (!scan.ticket || t.section === 'N/A') return { title: 'Boleto no válido', msg: 'Este código no corresponde a ningún boleto vendido.' };
+          if (checks.ecdsaVerified === false) return { title: 'Boleto no válido', msg: 'Los datos del boleto fueron alterados o no los emitió la boletera.' };
+          if (checks.hmacVerified === false) return { title: 'Boleto no válido', msg: 'Este código no lo generó la Wallet del titular. Pide que abra su boleto en su teléfono.' };
+          return { title: 'Boleto no válido', msg: 'No se permite el acceso con este código.' };
+        default:
+          if (scan.code === 'OPERATOR_SESSION_REQUIRED' || scan.status === undefined) {
+            return { title: 'Inicia sesión para validar', msg: 'Entra con tu cuenta de personal en la parte de arriba.' };
+          }
+          return { title: scan.title || 'Lectura', msg: scan.message || '' };
+      }
     }
 
     function renderLastScanBanner(scan) {
       const banner = document.getElementById('lastScanBanner');
-      banner.className = `status-banner ${scan.status}`;
-      document.getElementById('bannerTitle').textContent = scan.title;
-      document.getElementById('bannerMsg').textContent = scan.message;
-      document.getElementById('bannerLatency').textContent = scan.latencyMs != null ? `${scan.latencyMs} ms` : '-- ms';
+      const plain = plainScanResult(scan);
+      banner.className = `status-banner ${scan.status || 'IDLE'}`;
+      document.getElementById('bannerTitle').textContent = plain.title;
+      document.getElementById('bannerMsg').textContent = plain.msg;
+      const tech = document.getElementById('bannerTech');
+      tech.textContent = scan.message && scan.message !== plain.msg && !plain.hideTech ? `Detalle técnico: ${scan.message}` : '';
+      tech.hidden = !tech.textContent;
+      document.getElementById('bannerLatency').textContent = scan.latencyMs != null ? `${scan.latencyMs} ms` : '— ms';
     }
+
+    // Pestañas: Lector, Aforo y Registro.
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((b) => {
+          const active = b === tab;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab.dataset.tab; });
+      });
+    });
+
+    const RESULT_LABEL = { VALID: 'Entró', ALREADY_USED: 'Reingreso', REPLAY: 'Captura vieja', FAKE: 'No válido', WRONG_EVENT: 'Otro evento', EVENT_UNAVAILABLE: 'Sin evento' };
 
     function escHtmlAforo(value) {
       return String(value ?? '').replace(/[&<>"']/g, c => (
@@ -983,6 +1180,9 @@
       ].filter(Boolean).join(' · ');
 
       document.getElementById('eventName').textContent = ev.name || 'Evento';
+      document.getElementById('doorEvent').textContent = dash.accessControl?.eventRequired
+        ? (dash.accessControl.ready ? `Evento de esta puerta: ${dash.accessControl.event.name} · ${when}` : 'Sin evento publicado para esta puerta. No se permite el acceso.')
+        : 'Modo demostración: sin evento de cartelera asignado.';
       document.getElementById('eventWhen').textContent = when;
       document.getElementById('passEventName').textContent = ev.name || 'Evento';
       document.getElementById('passEventVenue').textContent =
@@ -992,10 +1192,10 @@
       if (occ.source === 'M2') {
         const stale = m2 && (m2.lastError || m2.usingCachedEvent);
         badge.className = `source-badge ${stale ? 'STALE' : 'M2'}`;
-        badge.textContent = stale ? 'Cartelera M2 (último dato bueno)' : 'Cartelera M2';
+        badge.textContent = stale ? 'Datos de la cartelera (sin actualizar)' : 'Datos de la cartelera';
       } else {
         badge.className = 'source-badge';
-        badge.textContent = 'Evento demo M6';
+        badge.textContent = 'Evento de demostración';
       }
 
       document.getElementById('eventCapacity').textContent = occ.totalCapacity ?? '--';
@@ -1003,13 +1203,13 @@
       document.getElementById('eventIssued').textContent = occ.ticketsIssued ?? '--';
       document.getElementById('eventInside').textContent = occ.checkedInCount ?? '--';
 
-      let info = 'Capacidad y secciones del evento demo de M6. Vendidos: no aplica (sin M2).';
+      let info = 'Evento de demostración: no hay datos de venta.';
       if (m2) {
         const t = m2.lastSyncAt ? new Date(m2.lastSyncAt).toLocaleTimeString('es-MX') : '—';
-        info = `Capacidad, zonas y vendidos según M2 (última lectura ${t}). ` +
-          'Personas dentro según los ingresos registrados por M6.';
-        if (m2.lastError) info += ` Aviso: ${m2.lastError}.`;
-        if (m2.ticketsOfOtherEvents) info += ` ${m2.ticketsOfOtherEvents} boleto(s) de M4 son de otros eventos.`;
+        info = `Capacidad y vendidos según la cartelera (actualizado a las ${t}). ` +
+          'Personas dentro según las entradas registradas en la puerta.';
+        if (m2.lastError) info += ' No se pudo actualizar la cartelera; se muestran los últimos datos.';
+
       }
       document.getElementById('eventSyncInfo').textContent = info;
     }
@@ -1017,7 +1217,7 @@
     function renderDashboard(dash) {
       if (!dash || !dash.occupancy) return;
       document.getElementById('occupancyPctLabel').textContent =
-        `${dash.occupancy.capacityOccupancyPercent}% Ocupación`;
+        `${dash.occupancy.capacityOccupancyPercent}% del aforo`;
       document.getElementById('kpiInside').textContent =
         `${dash.occupancy.checkedInCount} / ${dash.occupancy.totalCapacity}`;
       document.getElementById('kpiValid').textContent = dash.securityCounters.validEntries;
@@ -1026,8 +1226,8 @@
       document.getElementById('kpiUsed').textContent = dash.securityCounters.alreadyUsedBlocked;
 
       document.getElementById('chainPill').textContent = dash.chainIntegrity.intact
-        ? `Hash-Chain: Íntegra (${dash.chainIntegrity.totalBlocks})`
-        : 'Hash-Chain: Alterada';
+        ? `Registro íntegro · ${dash.chainIntegrity.totalBlocks} lecturas`
+        : 'Registro modificado';
 
       renderEventSummary(dash);
 
@@ -1035,13 +1235,13 @@
       secGrid.innerHTML = dash.occupancy.sections.map(s => {
         const color = /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : 'var(--tm-blue)';
         const detail = s.sold !== undefined
-          ? `Filas ${escHtmlAforo((s.rows || []).join(', ') || '—')} · Vendidos ${s.sold} · Boletos ${s.issued}`
-          : `Boletos ${s.issued}`;
+          ? `Filas ${escHtmlAforo((s.rows || []).join(', ') || '—')} · ${s.sold} vendidos`
+          : `${s.issued} boletos`;
         return `
         <div class="sec-box">
           <div style="display:flex; justify-content:space-between; font-weight:700; font-size:0.84rem;">
             <span>${escHtmlAforo(s.section)}</span>
-            <span style="color:${color};">${s.inside}/${s.capacity}</span>
+            <span style="color:${color};">${s.inside} de ${s.capacity} dentro</span>
           </div>
           <div class="sec-bar">
             <div class="sec-fill" style="width:${Math.min(100, s.occupancyPercent)}%; background:${color};"></div>
@@ -1055,16 +1255,18 @@
       tbody.innerHTML = (dash.recentLedger || []).slice(0, 12).map(b => `
         <tr>
           <td><strong>#${b.blockIndex}</strong></td>
-          <td><span class="tag ${b.validationResult}">${b.validationResult}</span></td>
-          <td><strong>${b.ticketId}</strong> <span style="color:var(--muted);">(${b.section} ${b.seatLabel})</span></td>
+          <td><span class="tag ${b.validationResult}">${RESULT_LABEL[b.validationResult] || b.validationResult}</span></td>
+          <td><strong>${escHtmlAforo(b.section)} ${escHtmlAforo(b.seatLabel)}</strong> <span class="mono muted">${escHtmlAforo(String(b.ticketId).slice(0, 8))}</span></td>
           <td>${b.gateId}</td>
           <td><strong>${b.latencyMs} ms</strong></td>
-          <td class="mono">${b.blockHash.slice(0, 20)}...</td>
+          <td class="mono muted">${b.blockHash.slice(0, 12)}…</td>
         </tr>
       `).join('');
     }
 
     init();
   </script>
+  <script src="/vendor/jsqr.js"></script>
+  <script src="/js/camera-scanner.js"></script>
 </body>
 </html>
