@@ -1,40 +1,16 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Boletera — Sistema integrado</title>
-  <style>
-    :root { color-scheme: light dark; --fg:#111; --muted:#555; --line:#ddd; --bg:#fafafa; --accent:#0b5fff; }
-    @media (prefers-color-scheme: dark) { :root { --fg:#eee; --muted:#aaa; --line:#333; --bg:#111; --accent:#6ea0ff; } }
-    body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-    main { max-width: 760px; margin: 48px auto; padding: 0 20px; }
-    h1 { font-size: 1.6rem; margin: 0 0 4px; }
-    p.lead { color: var(--muted); margin: 0 0 28px; }
-    ol { padding-left: 1.2rem; }
-    li { margin: 0 0 14px; }
-    a { color: var(--accent); }
-    code { font-size: .9em; }
-    table { border-collapse: collapse; width: 100%; margin-top: 28px; font-size: .92rem; }
-    td, th { border-top: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
-  </style>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101110"><meta name="description" content="Música, encuentros y noches que se quedan contigo. Descubre la cartelera del auditorio y encuentra tu lugar."><title>Auditorio — El momento es ahora</title><link rel="stylesheet" href="/portal/portal.css"><link rel="stylesheet" href="/portal/experience.css"><link rel="preload" href="/portal/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin><script src="/portal/vendor/gsap.min.js" defer></script><script src="/portal/vendor/ScrollTrigger.min.js" defer></script><script src="/portal/cartelera.js" defer></script><script src="/portal/experience.js" defer></script><script type="module" src="/portal/stage.js"></script>
 </head>
-<body>
+<body class="experience">
+<header class="site-header"><a class="brand" href="/" aria-label="Auditorio, inicio"><span class="brand-symbol" aria-hidden="true">a↗</span> AUDITORIO<span class="brand-registration">®</span></a><nav aria-label="Navegación principal"><a class="nav-events" href="#cartelera">La cartelera <span>01</span></a><a class="button button-small" href="/wallet/"><span>Abrir mi Wallet</span><span class="button-arrow" aria-hidden="true">↗</span></a></nav></header>
 <main>
-  <h1>Boletera — sistema integrado</h1>
-  <p class="lead">Los seis módulos en un solo despliegue local.</p>
-  <ol>
-    <li><a href="/checkout">Comprar un boleto</a> — M3: regístrate o inicia sesión (cuenta de M1), elige un asiento de la cartelera de M2 (se bloquea 10 min) y paga con la pasarela simulada. M4 emite el boleto y M2 marca el asiento como vendido.</li>
-    <li><a href="/wallet/">Abrir la Wallet</a> — M5: con la misma cuenta descarga tus boletos de M4, verifica el JWS ES256 y muestra el QR dinámico (15 s).</li>
-    <li><a href="http://localhost:4000" target="_blank" rel="noopener">Validador de puertas</a> — M6: se sincroniza con M4 cada 10 s; escanea o pega el texto del QR para validarlo.</li>
-  </ol>
-  <table>
-    <tr><th>Servicio</th><th>Dirección</th></tr>
-    <tr><td>M1 · Panel de administración</td><td><a href="http://localhost:8000/ui/">localhost:8000/ui</a> (admin@example.com, contraseña en <code>.secrets/sistema/m1-admin-password</code>)</td></tr>
-    <tr><td>M4 · Panel del Ticket Engine</td><td><a href="http://localhost:8085">localhost:8085</a> (token en <code>.secrets/admin-token</code>)</td></tr>
-    <tr><td>M4 · API</td><td><a href="http://localhost:8084/actuator/health">localhost:8084</a></td></tr>
-    <tr><td>M6 · Validador</td><td><a href="http://localhost:4000">localhost:4000</a></td></tr>
-  </table>
+<section class="hero"><div class="hero-topline"><p class="eyebrow"><span class="live-dot"></span> El lugar donde todo pasa</p><span class="edition">MÚSICA · CULTURA · ENCUENTROS</span></div><div class="hero-content"><h1><span class="title-line">EL MOMENTO</span><span class="title-line">ES <em>AHORA<span class="title-star" aria-hidden="true">✳</span></em></span></h1><div class="stage-art" id="stage" aria-hidden="true"><div class="stage-fallback"><span></span><span></span><span></span></div></div><div class="scene-label" aria-hidden="true"><span>EL SONIDO TOMA FORMA</span><span>↙ Mueve el cursor</span></div></div><div class="hero-bottom"><p class="hero-copy">Hay cosas que no se pueden contar.<br><strong>Tienes que estar ahí.</strong><br>Encuentra tu evento. Elige tu lugar. Vívelo.</p><a class="button hero-button" href="#cartelera"><span>Encuentra tu próximo plan</span><span class="button-arrow" aria-hidden="true">↘</span></a><span class="scroll-cue" aria-hidden="true">BAJA PARA DESCUBRIR <span>↓</span></span></div></section>
+<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>MENOS SCROLL. MÁS ESTAR AHÍ. <b>✳</b> NOS VEMOS EN PRIMERA FILA. <b>✳</b> </span><span>MENOS SCROLL. MÁS ESTAR AHÍ. <b>✳</b> NOS VEMOS EN PRIMERA FILA. <b>✳</b> </span></div></div>
+<section id="cartelera" class="events-section" aria-labelledby="events-title"><div class="section-heading"><div><p class="eyebrow">01 / Próximos encuentros</p><h2 id="events-title">TU PRÓXIMO<br><em>«YO ESTUVE AHÍ».</em></h2></div><label class="search-label">¿Qué quieres vivir?<input type="search" id="event-search" placeholder="Busca tu evento ↗" autocomplete="off"></label></div><p class="notice" id="catalog-status" role="status" aria-live="polite">Preparando la cartelera…</p><button class="button button-quiet" id="catalog-retry" type="button" hidden>Volver a cargar</button><div class="event-grid" id="event-grid"></div></section>
+<section class="how-section" aria-labelledby="how-title"><div><p class="eyebrow">02 / De este lado del escenario</p><h2 id="how-title">LA NOCHE ES TUYA.<br><em>HAZLA PASAR.</em></h2><div class="how-mark" aria-hidden="true">↗</div></div><ol class="journey"><li><span>01</span><div><h3>Eso que quieres vivir.</h3><p>Explora la cartelera. Encuentra el evento que va contigo.</p></div><span class="journey-arrow" aria-hidden="true">↗</span></li><li><span>02</span><div><h3>Ese lugar es tuyo.</h3><p>Elige tus asientos y completa tu compra con tu cuenta.</p></div><span class="journey-arrow" aria-hidden="true">↗</span></li><li><span>03</span><div><h3>Nos vemos adentro.</h3><p>Abre tu Wallet y muestra tu QR al llegar. Así de simple.</p></div><span class="journey-arrow" aria-hidden="true">↗</span></li></ol></section>
+<section class="wallet-callout"><div><p class="eyebrow">03 / Tu pase a lo que sigue</p><h2>BUENOS PLANES.<br>CERO PAPELES.</h2><p>Tus boletos, juntos en tu Wallet. Entra con la cuenta que usaste al comprar.</p><a class="button button-light" href="/wallet/"><span>Abrir mi Wallet</span><span class="button-arrow" aria-hidden="true">↗</span></a></div><div class="wallet-art" aria-hidden="true"><div class="wallet-pass"><span>AUDITORIO® <b>↗</b></span><strong>ESTÁS<br>DENTRO.</strong><div class="pass-perforation"></div><span>GUARDA EL MOMENTO <b>✳</b></span></div><div class="wallet-pass pass-back"></div></div></section>
 </main>
-</body>
-</html>
+<footer class="site-footer"><div class="footer-top"><a class="brand" href="/">AUDITORIO®</a><a href="/admin/eventos">Administrar eventos ↗</a></div><div class="footer-word" aria-hidden="true">NOS VEMOS.</div><div class="footer-bottom"><span>Lo mejor pasa en vivo.</span><a href="#cartelera">Volver a la cartelera ↑</a></div></footer>
+</body></html>
