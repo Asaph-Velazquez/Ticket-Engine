@@ -6,12 +6,26 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
   <link rel="icon" href="data:,">
-  <title>M1 · Panel de administración</title>
+  <title>Cuentas y seguridad · Administración</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- Iconos Lucide (ISC) -->
+  <svg width="0" height="0" class="sprite" aria-hidden="true">
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+    <symbol id="i-badge" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  </svg>
+
   <header class="topbar">
-    <div class="brand"><span class="logo">M1</span> Auth &amp; Crypto Core <small>Panel de administración</small></div>
+    <div class="brand">
+      <span class="logo"><svg class="icon"><use href="#i-shield"/></svg></span>
+      <span>Cuentas y seguridad <small>Administración</small></span>
+    </div>
     <div id="session" class="session hidden">
       <span id="whoami"></span>
       <button id="logout" class="ghost">Cerrar sesión</button>
@@ -21,108 +35,150 @@
   <main>
     <!-- PM-01/PM-02: login (token solo en memoria, nunca en localStorage) -->
     <section id="login-view" class="card narrow">
-      <h1>Iniciar sesión</h1>
-      <p class="muted">Solo cuentas con rol <b>admin</b>.</p>
+      <h1>Entra como administrador</h1>
+      <p class="muted">Aquí se gestionan las cuentas, los escáneres de la puerta y los certificados. Solo pueden entrar cuentas de administración.</p>
       <form id="login-form">
         <label>Correo <input name="email" type="email" required autocomplete="username"></label>
         <label>Contraseña <input name="password" type="password" required autocomplete="current-password"></label>
-        <button type="submit">Entrar</button>
-        <p id="login-error" class="error"></p>
+        <button type="submit" class="wide">Entrar</button>
+        <p id="login-error" class="error" role="alert"></p>
       </form>
     </section>
 
     <section id="app-view" class="hidden">
-      <div id="token-info" class="card token"></div>
-
       <nav class="tabs" role="tablist">
-        <button data-tab="users" class="active">Usuarios</button>
-        <button data-tab="enroll">Enrolamiento</button>
-        <button data-tab="certs">Certificados</button>
-        <button data-tab="devices">Dispositivos</button>
-        <button data-tab="audit">Bitácora</button>
+        <button data-tab="users" class="active"><svg class="icon"><use href="#i-users"/></svg>Personas</button>
+        <button data-tab="enroll"><svg class="icon"><use href="#i-plus"/></svg>Agregar escáner</button>
+        <button data-tab="devices"><svg class="icon"><use href="#i-scan"/></svg>Escáneres</button>
+        <button data-tab="certs"><svg class="icon"><use href="#i-badge"/></svg>Certificados</button>
+        <button data-tab="audit"><svg class="icon"><use href="#i-list"/></svg>Actividad</button>
       </nav>
 
       <!-- PM-03 -->
       <section id="tab-users" class="card tab">
+        <p class="intro">Todas las cuentas del sistema. Cambia el rol desde la lista o desactiva una cuenta para cerrar sus sesiones.</p>
         <div class="toolbar">
-          <input id="user-q" placeholder="Buscar por correo o nombre">
-          <select id="user-role"><option value="">Todos los roles</option><option>buyer</option><option>staff</option><option>admin</option></select>
+          <input id="user-q" placeholder="Buscar por correo o nombre" aria-label="Buscar">
+          <select id="user-role" aria-label="Rol">
+            <option value="">Todos los roles</option>
+            <option value="buyer">Comprador</option>
+            <option value="staff">Personal de puerta</option>
+            <option value="admin">Administrador</option>
+          </select>
           <button id="user-search">Buscar</button>
         </div>
         <details class="create">
-          <summary>Alta de usuario</summary>
-          <form id="user-create" class="inline">
-            <input name="nombre" placeholder="Nombre" required>
-            <input name="email" type="email" placeholder="Correo" required>
-            <input name="password" type="password" placeholder="Contraseña (mín. 8)" required minlength="8">
-            <select name="role"><option>staff</option><option>buyer</option><option>admin</option></select>
-            <button type="submit">Crear</button>
+          <summary><svg class="icon"><use href="#i-plus"/></svg>Crear una cuenta</summary>
+          <form id="user-create" class="grid-form">
+            <label>Nombre <input name="nombre" required></label>
+            <label>Correo <input name="email" type="email" required></label>
+            <label>Contraseña <input name="password" type="password" required minlength="8" placeholder="Mínimo 8 caracteres"></label>
+            <label>Rol
+              <select name="role">
+                <option value="staff">Personal de puerta</option>
+                <option value="buyer">Comprador</option>
+                <option value="admin">Administrador</option>
+              </select>
+            </label>
+            <button type="submit">Crear cuenta</button>
           </form>
         </details>
-        <table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Intentos</th><th>Acciones</th></tr></thead>
-          <tbody id="users-body"></tbody></table>
+        <div class="table-wrap">
+          <table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Intentos fallidos</th><th></th></tr></thead>
+            <tbody id="users-body"></tbody></table>
+        </div>
       </section>
 
       <!-- PM-04 -->
       <section id="tab-enroll" class="card tab hidden">
+        <p class="intro">Para conectar un escáner nuevo en la puerta, ponle un nombre y genera un código. Escribe ese código en el escáner; solo sirve una vez y vence pronto.</p>
         <form id="enroll-form" class="inline">
-          <input name="device_name" placeholder="Nombre del escáner (p. ej. Puerta-Norte-01)" required minlength="3">
-          <button type="submit">Generar código de un solo uso</button>
+          <input name="device_name" placeholder="Nombre del escáner, p. ej. Puerta Norte 1" aria-label="Nombre del escáner" required minlength="3">
+          <button type="submit">Generar código</button>
         </form>
-        <div id="enroll-result" class="hidden code-box"></div>
-      </section>
-
-      <section id="tab-certs" class="card tab hidden">
-        <div class="toolbar">
-          <select id="cert-profile"><option value="">Todos los perfiles</option><option>service</option><option>device</option><option>event-signing</option></select>
-          <select id="cert-status"><option value="">Todos</option><option>VALID</option><option>REVOKED</option></select>
-          <button id="cert-search">Filtrar</button>
-          <a class="ghost button" href="/pki/ca-chain" target="_blank" rel="noopener">Cadena PEM</a>
-          <a class="ghost button" href="/pki/crl" target="_blank" rel="noopener">CRL</a>
-        </div>
-        <table><thead><tr><th>Serial</th><th>Sujeto</th><th>Perfil</th><th>Vence</th><th>Estado</th><th></th></tr></thead>
-          <tbody id="certs-body"></tbody></table>
+        <div id="enroll-result" class="hidden code-box" aria-live="polite"></div>
       </section>
 
       <section id="tab-devices" class="card tab hidden">
-        <table><thead><tr><th>Nombre</th><th>Serial del certificado</th><th>Enrolado</th><th>Estado</th><th></th></tr></thead>
-          <tbody id="devices-body"></tbody></table>
+        <p class="intro">Escáneres conectados. Si uno se pierde o deja de usarse, desactívalo: dejará de poder validar boletos.</p>
+        <div class="table-wrap">
+          <table><thead><tr><th>Nombre</th><th>Conectado el</th><th>Estado</th><th>Certificado</th><th></th></tr></thead>
+            <tbody id="devices-body"></tbody></table>
+        </div>
+      </section>
+
+      <section id="tab-certs" class="card tab hidden">
+        <p class="intro">Certificados que firman los boletos, los servicios y los escáneres. Revocar uno lo invalida de inmediato en todo el sistema.</p>
+        <div class="toolbar">
+          <select id="cert-profile" aria-label="Tipo">
+            <option value="">Todos los tipos</option>
+            <option value="event-signing">Firma de boletos</option>
+            <option value="service">Servicio</option>
+            <option value="device">Escáner</option>
+          </select>
+          <select id="cert-status" aria-label="Estado">
+            <option value="">Vigentes y revocados</option>
+            <option value="VALID">Solo vigentes</option>
+            <option value="REVOKED">Solo revocados</option>
+          </select>
+          <button id="cert-search">Filtrar</button>
+        </div>
+        <div class="table-wrap">
+          <table><thead><tr><th>Para</th><th>Tipo</th><th>Vence</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="certs-body"></tbody></table>
+        </div>
+        <details class="extra">
+          <summary>Archivos técnicos</summary>
+          <p class="muted">Otros módulos los descargan para comprobar firmas.</p>
+          <p class="links">
+            <a class="ghost button" href="/pki/ca-chain" target="_blank" rel="noopener">Cadena de certificados (PEM)</a>
+            <a class="ghost button" href="/pki/crl" target="_blank" rel="noopener">Lista de revocados (CRL)</a>
+          </p>
+        </details>
       </section>
 
       <!-- PM-05 -->
       <section id="tab-audit" class="card tab hidden">
+        <p class="intro">Registro de lo que ha pasado: entradas, cambios de cuentas y de certificados. No se puede borrar ni editar.</p>
         <div class="toolbar">
-          <select id="audit-action">
-            <option value="">Todas las acciones</option>
-            <option>login.success</option><option>login.failed</option><option>account.locked</option>
-            <option>refresh.reuse_detected</option><option>user.registered</option><option>user.created</option>
-            <option>user.role_changed</option><option>user.status_changed</option><option>certificate.issued</option>
-            <option>certificate.revoked</option><option>crl.published</option><option>device.enrollment_code_created</option>
-            <option>device.enrolled</option><option>device.revoked</option><option>jwt.key_rotated</option>
-          </select>
-          <input id="audit-since" type="date">
+          <select id="audit-action" aria-label="Tipo de evento"></select>
+          <label class="inline-label">Desde <input id="audit-since" type="date"></label>
           <button id="audit-search">Filtrar</button>
-          <button id="rotate-key" class="ghost">Rotar llave JWT</button>
         </div>
-        <table><thead><tr><th>#</th><th>Fecha (UTC)</th><th>Acción</th><th>Actor</th><th>Objetivo</th><th>IP</th><th>TSA</th></tr></thead>
-          <tbody id="audit-body"></tbody></table>
+        <div class="table-wrap">
+          <table><thead><tr><th>Fecha</th><th>Qué pasó</th><th>Quién</th><th>Sobre qué</th><th>IP</th><th title="Con sello de tiempo de un tercero">Sellado</th></tr></thead>
+            <tbody id="audit-body"></tbody></table>
+        </div>
+        <details class="extra">
+          <summary>Llave de las sesiones</summary>
+          <p class="muted">Cambia la llave con la que se firman los inicios de sesión. La anterior sigue aceptándose un tiempo, así que nadie pierde su sesión.</p>
+          <button id="rotate-key" class="ghost">Cambiar llave de sesión</button>
+        </details>
       </section>
+
+      <details id="token-info" class="extra session-info">
+        <summary>Datos técnicos de tu sesión</summary>
+        <div id="token-body" class="token"></div>
+      </details>
     </section>
   </main>
 
   <dialog id="confirm">
     <form method="dialog">
       <p id="confirm-text"></p>
-      <label id="reason-wrap">Motivo
+      <label id="reason-wrap">¿Por qué?
         <select id="reason">
-          <option>keyCompromise</option><option>cessationOfOperation</option><option>superseded</option>
-          <option>affiliationChanged</option><option>unspecified</option>
+          <option value="keyCompromise">La llave se filtró o se perdió</option>
+          <option value="cessationOfOperation">Ya no se usa</option>
+          <option value="superseded">Se reemplazó por otro</option>
+          <option value="affiliationChanged">Cambió de responsable</option>
+          <option value="unspecified">Otro motivo</option>
         </select>
       </label>
       <menu><button value="cancel" class="ghost">Cancelar</button><button value="ok" id="confirm-ok">Confirmar</button></menu>
     </form>
   </dialog>
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
   <script src="app.js"></script>
 </body>
 </html>

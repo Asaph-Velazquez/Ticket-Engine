@@ -1,9 +1,40 @@
 // Panel de administración de M1 (PM-02 a PM-05). Sin dependencias ni build.
 // El access token vive SOLO en memoria: al recargar la página hay que volver a entrar.
 "use strict";
+(() => {
+const integration = window.M1AdminIntegration;
+const gatewayUI = location.pathname.startsWith('/m1/ui/');
 
 const state = { token: null, refresh: null, me: null };
 const $ = (sel) => document.querySelector(sel);
+
+// Nombres para personas; la API sigue usando los valores técnicos.
+const ROLE = { buyer: "Comprador", staff: "Personal de puerta", admin: "Administrador" };
+const USER_STATUS = { ACTIVE: "Activa", LOCKED: "Bloqueada", DEACTIVATED: "Desactivada" };
+const DEVICE_STATUS = { ACTIVE: "Activo", REVOKED: "Desactivado", DEACTIVATED: "Desactivado" };
+const CERT_STATUS = { VALID: "Vigente", REVOKED: "Revocado" };
+const PROFILE = { "event-signing": "Firma de boletos", service: "Servicio", device: "Escáner" };
+const REASON = {
+  keyCompromise: "Llave filtrada o perdida", cessationOfOperation: "Ya no se usa", superseded: "Reemplazado",
+  affiliationChanged: "Cambió de responsable", unspecified: "Otro motivo",
+};
+const ACTION = {
+  "login.success": "Inició sesión",
+  "login.failed": "Intento de entrada fallido",
+  "account.locked": "Cuenta bloqueada por intentos",
+  "refresh.reuse_detected": "Sesión robada detectada y cerrada",
+  "user.registered": "Se registró una cuenta",
+  "user.created": "Un admin creó una cuenta",
+  "user.role_changed": "Cambio de rol",
+  "user.status_changed": "Cuenta activada o desactivada",
+  "certificate.issued": "Certificado emitido",
+  "certificate.revoked": "Certificado revocado",
+  "crl.published": "Lista de revocados publicada",
+  "device.enrollment_code_created": "Código para escáner generado",
+  "device.enrolled": "Escáner conectado",
+  "device.revoked": "Escáner desactivado",
+  "jwt.key_rotated": "Llave de sesión cambiada",
+};
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -16,29 +47,58 @@ function el(tag, attrs = {}, ...children) {
   return node; // textContent siempre: nada de innerHTML con datos del servidor (XSS)
 }
 
+function svgIcon(id) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", `#${id}`);
+  svg.append(use);
+  return svg;
+}
+
+let toastTimer;
 function toast(msg, isError = false) {
   const t = $("#toast");
   t.textContent = msg;
   t.className = "toast" + (isError ? " error-bg" : "");
-  setTimeout(() => t.classList.add("hidden"), 3500);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 4000);
+}
+
+function friendlyError(status, detail) {
+  if (status === 422 || Array.isArray(detail)) return "Revisa los datos: falta algo o no tiene el formato correcto.";
+  if (status === 429) return "Demasiados intentos seguidos. Espera un minuto e inténtalo de nuevo.";
+  if (status === 403) return "Tu cuenta no tiene permiso para hacer esto.";
+  if (status >= 500) return "El servidor tuvo un problema. Inténtalo de nuevo en un momento.";
+  return typeof detail === "string" && detail ? detail : `Algo salió mal (código ${status}).`;
 }
 
 async function api(path, { method = "GET", body, query } = {}) {
-  const url = new URL(path, location.origin);
+  if (integration) return integration.request(path, { method, body, query });
+  const url = new URL(gatewayUI && !path.startsWith('/auth/') ? `/m1${path}` : path, location.origin);
   if (query) Object.entries(query).forEach(([k, v]) => v !== "" && v != null && url.searchParams.set(k, v));
-  const res = await fetch(url, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (_) {
+    throw new Error("No hay conexión con el servidor. Revisa que esté encendido.");
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && state.token) logout(true);
-    throw new Error(data.detail || `Error ${res.status}`);
+    const err = new Error(friendlyError(res.status, data.detail));
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -49,13 +109,16 @@ function decodeJwt(token) {
   return { header: part(h), claims: part(p) };
 }
 
-const fmt = (iso) => (iso ? new Date(iso).toISOString().replace("T", " ").slice(0, 19) : "—");
-const badge = (txt) => el("span", { class: `badge b-${String(txt).toLowerCase()}` }, txt);
+const dateFmt = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
+const fmt = (iso) => (iso ? dateFmt.format(new Date(iso)) : "—");
+const badge = (value, labels) =>
+  el("span", { class: `badge b-${String(value).toLowerCase()}` }, labels[value] ?? String(value));
 
-function confirmDialog(text, withReason = false) {
+function confirmDialog(text, withReason = false, okLabel = "Confirmar") {
   return new Promise((resolve) => {
     const dlg = $("#confirm");
     $("#confirm-text").textContent = text;
+    $("#confirm-ok").textContent = okLabel;
     $("#reason-wrap").classList.toggle("hidden", !withReason);
     dlg.onclose = () => resolve(dlg.returnValue === "ok" ? $("#reason").value : null);
     dlg.showModal();
@@ -63,21 +126,27 @@ function confirmDialog(text, withReason = false) {
 }
 
 // --- Sesión -----------------------------------------------------------------------------
-$("#login-form").addEventListener("submit", async (e) => {
+$("#login-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-error").textContent = "";
   const form = new FormData(e.target);
   try {
-    const tokens = await api("/auth/login", {
-      method: "POST",
-      body: { email: form.get("email"), password: form.get("password") },
-    });
+    let tokens;
+    try {
+      tokens = await api("/auth/login", {
+        method: "POST",
+        body: { email: form.get("email"), password: form.get("password") },
+      });
+    } catch (err) {
+      if (err.status === 401) throw new Error("El correo o la contraseña no son correctos.");
+      throw err;
+    }
     state.token = tokens.access_token;
     state.refresh = tokens.refresh_token;
     state.me = await api("/auth/me");
     if (state.me.role !== "admin") {
       state.token = null;
-      throw new Error("Esta cuenta no tiene rol admin.");
+      throw new Error("Esta cuenta existe, pero no es de administración.");
     }
     e.target.reset();
     showApp();
@@ -87,6 +156,7 @@ $("#login-form").addEventListener("submit", async (e) => {
 });
 
 async function logout(expired = false) {
+  if (integration) return integration.logout();
   try {
     if (state.token && state.refresh && !expired) {
       await api("/auth/logout", { method: "POST", body: { refresh_token: state.refresh } });
@@ -96,91 +166,110 @@ async function logout(expired = false) {
   $("#app-view").classList.add("hidden");
   $("#session").classList.add("hidden");
   $("#login-view").classList.remove("hidden");
-  if (expired) toast("La sesión expiró; vuelve a iniciar sesión.", true);
+  if (expired) toast("Tu sesión terminó. Vuelve a entrar.", true);
 }
-$("#logout").addEventListener("click", () => logout());
+$("#logout")?.addEventListener("click", () => logout());
 
 function showApp() {
   $("#login-view").classList.add("hidden");
   $("#app-view").classList.remove("hidden");
   $("#session").classList.remove("hidden");
-  $("#whoami").textContent = `${state.me.nombre} · ${state.me.email}`;
+  $("#whoami").textContent = state.me.nombre || state.me.email;
   const { header, claims } = decodeJwt(state.token);
-  const box = $("#token-info");
-  box.replaceChildren(
-    el("b", {}, "JWT de la sesión "),
+  $("#token-body").replaceChildren(
     el("code", {}, `alg=${header.alg}`), " ",
     el("code", {}, `kid=${header.kid}`), " ",
     el("code", {}, `role=${claims.role}`), " ",
-    el("code", {}, `idh=${claims.idh.slice(0, 16)}…`), " ",
-    el("span", { class: "muted" }, `expira ${new Date(claims.exp * 1000).toLocaleTimeString()}`),
+    el("code", {}, `idh=${String(claims.idh ?? "").slice(0, 16)}…`), " ",
+    el("span", { class: "muted" }, `vence a las ${new Date(claims.exp * 1000).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}`),
   );
   loadUsers();
 }
 
 // --- Pestañas -----------------------------------------------------------------------------
 const loaders = { users: loadUsers, enroll: () => {}, certs: loadCerts, devices: loadDevices, audit: loadAudit };
+function activate(tab) {
+  if (!Object.hasOwn(loaders, tab)) return;
+  document.querySelectorAll(".tabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
+  });
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${tab}`));
+  integration?.onSectionChange(tab);
+  return loaders[tab]();
+}
 document.querySelectorAll(".tabs button").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b === btn));
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${btn.dataset.tab}`));
-    loaders[btn.dataset.tab]();
-  }),
+  btn.addEventListener("click", () => activate(btn.dataset.tab)),
 );
 
 function emptyRow(tbody, cols, text) {
   tbody.replaceChildren(el("tr", {}, el("td", { colspan: String(cols), class: "empty" }, text)));
 }
 
-// --- Usuarios (PM-03) -------------------------------------------------------------------------
+// --- Personas (PM-03) -------------------------------------------------------------------------
 async function loadUsers() {
   const tbody = $("#users-body");
   try {
     const data = await api("/admin/users", { query: { q: $("#user-q").value, role: $("#user-role").value } });
-    if (!data.items.length) return emptyRow(tbody, 6, "Sin usuarios que coincidan.");
+    if (!data.items.length) return emptyRow(tbody, 6, "Ninguna cuenta coincide con la búsqueda.");
     tbody.replaceChildren(...data.items.map((u) => {
-      const roleSel = el("select", {}, ...["buyer", "staff", "admin"].map((r) => {
-        const o = el("option", {}, r);
-        if (r === u.role) o.selected = true;
+      const roleSel = el("select", { "aria-label": `Rol de ${u.email}` }, ...Object.entries(ROLE).map(([value, label]) => {
+        const o = el("option", { value }, label);
+        if (value === u.role) o.selected = true;
         return o;
       }));
       roleSel.addEventListener("change", async () => {
-        try { await api(`/admin/users/${u.id}`, { method: "PATCH", body: { role: roleSel.value } }); toast("Rol actualizado"); }
-        catch (err) { toast(err.message, true); roleSel.value = u.role; }
+        try {
+          await api(`/admin/users/${u.id}`, { method: "PATCH", body: { role: roleSel.value } });
+          toast(`${u.nombre || u.email} ahora es ${ROLE[roleSel.value].toLowerCase()}.`);
+          u.role = roleSel.value;
+        } catch (err) { toast(err.message, true); roleSel.value = u.role; }
       });
       const toggle = u.status === "ACTIVE"
         ? el("button", { class: "ghost danger", onclick: () => setStatus(u, "DEACTIVATED") }, "Desactivar")
         : el("button", { class: "ghost", onclick: () => setStatus(u, "ACTIVE") }, u.status === "LOCKED" ? "Desbloquear" : "Activar");
       return el("tr", {}, el("td", {}, u.nombre), el("td", {}, u.email), el("td", {}, roleSel),
-        el("td", {}, badge(u.status)), el("td", {}, String(u.failed_attempts)), el("td", {}, toggle));
+        el("td", {}, badge(u.status, USER_STATUS)), el("td", {}, String(u.failed_attempts)), el("td", {}, toggle));
     }));
   } catch (err) { emptyRow(tbody, 6, err.message); }
 }
 async function setStatus(u, status) {
-  if (status === "DEACTIVATED" && !(await confirmDialog(`¿Desactivar a ${u.email}? Se revocan sus sesiones.`))) return;
-  try { await api(`/admin/users/${u.id}`, { method: "PATCH", body: { status } }); toast("Estado actualizado"); loadUsers(); }
-  catch (err) { toast(err.message, true); }
+  if (status === "DEACTIVATED" &&
+      !(await confirmDialog(`¿Desactivar la cuenta de ${u.email}? Se cerrarán todas sus sesiones y no podrá entrar.`, false, "Desactivar"))) return;
+  try {
+    await api(`/admin/users/${u.id}`, { method: "PATCH", body: { status } });
+    toast(status === "ACTIVE" ? "Cuenta activada." : "Cuenta desactivada.");
+    loadUsers();
+  } catch (err) { toast(err.message, true); }
 }
 $("#user-search").addEventListener("click", loadUsers);
+$("#user-q").addEventListener("keydown", (e) => { if (e.key === "Enter") loadUsers(); });
 $("#user-create").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  try { await api("/admin/users", { method: "POST", body: f }); e.target.reset(); toast("Usuario creado"); loadUsers(); }
-  catch (err) { toast(err.message, true); }
+  try {
+    await api("/admin/users", { method: "POST", body: f });
+    e.target.reset();
+    toast(`Cuenta creada para ${f.email}.`);
+    loadUsers();
+  } catch (err) { toast(err.message, true); }
 });
 
-// --- Enrolamiento (PM-04) ------------------------------------------------------------------------
+// --- Agregar escáner (PM-04) ------------------------------------------------------------------------
 $("#enroll-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   try {
     const r = await api("/devices/enrollment-codes", { method: "POST", body: f });
     const box = $("#enroll-result");
-    const code = el("code", { class: "big" }, r.enrollment_code);
     box.replaceChildren(
-      el("p", {}, `Código para «${r.device_name}». Se muestra UNA sola vez; vence ${fmt(r.expires_at)} UTC.`),
-      code,
-      el("button", { class: "ghost", onclick: () => navigator.clipboard.writeText(r.enrollment_code).then(() => toast("Copiado")) }, "Copiar"),
+      el("p", {}, el("strong", {}, `Código para «${r.device_name}»`)),
+      el("code", { class: "big" }, r.enrollment_code),
+      el("p", { class: "muted" }, `Escríbelo en el escáner. Solo lo verás esta vez y vence el ${fmt(r.expires_at)}.`),
+      el("p", {}, el("button", {
+        class: "ghost",
+        onclick: () => navigator.clipboard.writeText(r.enrollment_code).then(() => toast("Código copiado."), () => toast("No se pudo copiar; cópialo a mano.", true)),
+      }, "Copiar código")),
     );
     box.classList.remove("hidden");
     e.target.reset();
@@ -192,58 +281,90 @@ async function loadCerts() {
   const tbody = $("#certs-body");
   try {
     const rows = await api("/pki/certificates", { query: { profile: $("#cert-profile").value, status: $("#cert-status").value } });
-    if (!rows.length) return emptyRow(tbody, 6, "Aún no hay certificados emitidos.");
+    if (!rows.length) return emptyRow(tbody, 5, "No hay certificados con ese filtro.");
     tbody.replaceChildren(...rows.map((c) => el("tr", {},
-      el("td", {}, el("code", {}, c.serial.slice(0, 16) + "…")), el("td", {}, c.subject), el("td", {}, c.profile),
-      el("td", {}, fmt(c.not_after)), el("td", {}, badge(c.status)),
-      el("td", {}, c.status === "VALID" ? el("button", { class: "ghost danger", onclick: () => revokeCert(c) }, "Revocar") : c.reason || ""),
+      el("td", {}, (/CN=([^,]+)/.exec(c.subject) || [, c.subject])[1], el("div", { class: "sub muted" }, `Serie ${c.serial.slice(0, 12)}…`)),
+      el("td", {}, PROFILE[c.profile] ?? c.profile),
+      el("td", {}, fmt(c.not_after)),
+      el("td", {}, badge(c.status, CERT_STATUS)),
+      el("td", {}, c.status === "VALID"
+        ? el("button", { class: "ghost danger", onclick: () => revokeCert(c) }, "Revocar")
+        : el("span", { class: "muted" }, REASON[c.reason] ?? c.reason ?? "")),
     )));
-  } catch (err) { emptyRow(tbody, 6, err.message); }
+  } catch (err) { emptyRow(tbody, 5, err.message); }
 }
 async function revokeCert(c) {
-  const reason = await confirmDialog(`¿Revocar el certificado ${c.serial.slice(0, 16)}…? Aparecerá en la CRL.`, true);
+  const reason = await confirmDialog(
+    `¿Revocar el certificado de «${(/CN=([^,]+)/.exec(c.subject) || [, c.subject])[1]}»? Dejará de ser válido en todo el sistema y no se puede deshacer.`, true, "Revocar");
   if (!reason) return;
-  try { await api("/pki/revoke", { method: "POST", body: { serial_number: c.serial, reason } }); toast("Certificado revocado"); loadCerts(); }
+  try { await api("/pki/revoke", { method: "POST", body: { serial_number: c.serial, reason } }); toast("Certificado revocado."); loadCerts(); }
   catch (err) { toast(err.message, true); }
 }
 $("#cert-search").addEventListener("click", loadCerts);
 
-// --- Dispositivos -----------------------------------------------------------------------------------
+// --- Escáneres -----------------------------------------------------------------------------------
 async function loadDevices() {
   const tbody = $("#devices-body");
   try {
     const rows = await api("/devices");
-    if (!rows.length) return emptyRow(tbody, 5, "Ningún escáner enrolado todavía.");
+    if (!rows.length) return emptyRow(tbody, 5, "Todavía no hay escáneres. Usa «Agregar escáner» para conectar el primero.");
     tbody.replaceChildren(...rows.map((d) => el("tr", {},
-      el("td", {}, d.nombre), el("td", {}, el("code", {}, (d.cert_serial || "—").slice(0, 16))),
-      el("td", {}, fmt(d.enrolled_at)), el("td", {}, badge(d.status)),
+      el("td", {}, d.nombre),
+      el("td", {}, fmt(d.enrolled_at)),
+      el("td", {}, badge(d.status, DEVICE_STATUS)),
+      el("td", { class: "sub" }, d.cert_serial ? `Serie ${d.cert_serial.slice(0, 12)}…` : "—"),
       el("td", {}, d.status === "ACTIVE" ? el("button", { class: "ghost danger", onclick: () => revokeDevice(d) }, "Desactivar") : ""),
     )));
   } catch (err) { emptyRow(tbody, 5, err.message); }
 }
 async function revokeDevice(d) {
-  if (!(await confirmDialog(`¿Desactivar «${d.nombre}»? Su certificado se revoca.`))) return;
-  try { await api(`/devices/${d.id}/revoke`, { method: "POST" }); toast("Dispositivo desactivado"); loadDevices(); }
+  if (!(await confirmDialog(`¿Desactivar «${d.nombre}»? Ya no podrá validar boletos y habrá que conectarlo de nuevo.`, false, "Desactivar"))) return;
+  try { await api(`/devices/${d.id}/revoke`, { method: "POST" }); toast("Escáner desactivado."); loadDevices(); }
   catch (err) { toast(err.message, true); }
 }
 
-// --- Bitácora (PM-05) ---------------------------------------------------------------------------------
+// --- Actividad (PM-05) ---------------------------------------------------------------------------------
+const actionSel = $("#audit-action");
+actionSel.append(el("option", { value: "" }, "Todo lo que pasó"),
+  ...Object.entries(ACTION).map(([value, label]) => el("option", { value }, label)));
+
 async function loadAudit() {
   const tbody = $("#audit-body");
   const since = $("#audit-since").value;
   try {
-    const data = await api("/admin/audit", { query: { action: $("#audit-action").value, since: since ? `${since}T00:00:00Z` : "" } });
-    if (!data.items.length) return emptyRow(tbody, 7, "Sin eventos para ese filtro.");
+    const data = await api("/admin/audit", { query: { action: actionSel.value, since: since ? `${since}T00:00:00Z` : "" } });
+    if (!data.items.length) return emptyRow(tbody, 6, "No hay actividad con ese filtro.");
     tbody.replaceChildren(...data.items.map((a) => el("tr", {},
-      el("td", {}, String(a.id)), el("td", {}, fmt(a.timestamp)), el("td", {}, el("code", {}, a.action)),
-      el("td", {}, a.actor.slice(0, 36)), el("td", {}, (a.target || "").slice(0, 40)), el("td", {}, a.ip_address || ""),
-      el("td", {}, a.tsa_token ? "✓" : ""),
+      el("td", {}, fmt(a.timestamp)),
+      el("td", {}, ACTION[a.action] ?? a.action),
+      el("td", {}, (a.actor || "").slice(0, 36)),
+      el("td", {}, (a.target || "").slice(0, 40)),
+      el("td", { class: "sub" }, a.ip_address || ""),
+      el("td", {}, a.tsa_token ? el("span", { class: "yes", title: "Con sello de tiempo" }, svgIcon("i-check")) : ""),
     )));
-  } catch (err) { emptyRow(tbody, 7, err.message); }
+  } catch (err) { emptyRow(tbody, 6, err.message); }
 }
 $("#audit-search").addEventListener("click", loadAudit);
 $("#rotate-key").addEventListener("click", async () => {
-  if (!(await confirmDialog("¿Rotar la llave de firma JWT? La anterior sigue publicada en el JWKS durante la transición."))) return;
-  try { const r = await api("/admin/signing-keys/rotate", { method: "POST" }); toast(`Nueva llave: ${r.new_kid}`); loadAudit(); }
+  if (!(await confirmDialog("¿Cambiar la llave de sesión? Las sesiones abiertas siguen funcionando durante la transición.", false, "Cambiar llave"))) return;
+  try { await api("/admin/signing-keys/rotate", { method: "POST" }); toast("Llave de sesión cambiada."); loadAudit(); }
   catch (err) { toast(err.message, true); }
 });
+if (integration) {
+  $("#token-info").classList.add("hidden");
+  window.M1AdminPanel = {
+    start(me) { state.me = me; $("#app-view").classList.remove("hidden"); },
+    activate,
+    stop() {
+      Object.assign(state, { token: null, refresh: null, me: null });
+      $("#app-view").classList.add("hidden");
+      for (const id of ["users-body", "devices-body", "certs-body", "audit-body", "enroll-result"]) $("#" + id).replaceChildren();
+      $("#enroll-result").classList.add("hidden");
+      $("#user-create").reset(); $("#enroll-form").reset();
+      $("#confirm").close("cancel");
+      clearTimeout(toastTimer); $("#toast").classList.add("hidden");
+    },
+  };
+}
+if (gatewayUI && !integration) document.querySelectorAll('a[href^="/pki/"]').forEach((link) => link.setAttribute('href', `/m1${link.getAttribute('href')}`));
+})();
