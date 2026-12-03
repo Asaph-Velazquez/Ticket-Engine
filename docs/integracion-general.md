@@ -14,8 +14,9 @@ Solo se requiere Docker Desktop.
 
 | Dirección | Qué es |
 |---|---|
-| http://localhost:8088 | Portada del sistema (gateway) |
-| http://localhost:8088/checkout | Compra (M3) con login de M1 y asientos de M2 |
+| http://localhost:8088 | Landing con cartelera pública, selección de evento y acceso a Wallet |
+| http://localhost:8088/admin/eventos | Administración unificada: eventos, usuarios, escáneres, certificados y actividad |
+| http://localhost:8088/checkout?event=ID | Compra del evento elegido (M3), login de M1 y asientos de M2 |
 | http://localhost:8088/api/eventos | Cartelera pública de M2 (JSON) |
 | http://localhost:8088/wallet/ | Wallet (M5) |
 | http://localhost:4000 | Validador de puertas y auditoría (M6) |
@@ -26,6 +27,151 @@ La pasarela de pago por defecto es **simulada** (`M3_PAYMENT_GATEWAY=simulado`).
 definir `M3_PAYMENT_GATEWAY=stripe`, `STRIPE_KEY`, `STRIPE_SECRET` y `STRIPE_WEBHOOK_SECRET` en `.env`
 y reenviar los webhooks de Stripe a `http://localhost:8088/api/pagos/webhook`.
 Con `M3_MOCK_M2=true` M3 vuelve a sus asientos simulados en lugar de M2.
+
+### Inicio con cartelera y administración de eventos
+
+La landing utiliza Space Grotesk y DM Sans con fondo oscuro y acentos lima. GSAP y ScrollTrigger
+animan la entrada y las secciones; Three.js muestra una escultura 3D que responde al cursor.
+Todos los recursos se sirven localmente desde `integracion/gateway/portada/`. El movimiento reducido
+desactiva las animaciones; sin WebGL se conserva una composición CSS. La escena pausa su renderizado
+cuando sale de la pantalla o la pestaña se oculta. Versiones y avisos: `portada/vendor/` y `portada/fonts/`.
+
+La boletera y la Wallet comparten esa identidad: fondo oscuro, acentos lima, tipografías locales y
+transiciones GSAP con respeto por el movimiento reducido. El checkout presenta las butacas agrupadas
+por fila, con escenario, desplazamiento contenido y navegación mediante flechas del teclado. Los
+estados libre, elegido, apartado y vendido conservan la lógica de M2 y la actualización en vivo.
+La Wallet presenta los boletos como pases y mantiene el QR negro sobre blanco, sin animar su contraste.
+Su service worker v23 incluye los nuevos estilos, fuentes y GSAP dentro de los recursos de aplicación.
+
+Verificación de esta unificación: 11/11 pruebas del portal aprobadas (21.3 s), más el recorrido de
+cámara con un QR mostrado por la Wallet real (6.4 s), ingreso registrado y reingreso rechazado.
+Incluye revisión móvil y disponibilidad sin conexión de los recursos visuales; esta última prueba
+no equivale a verificar la autenticación o la sincronización de boletos sin red. Evidencia visual:
+`artifacts/qa/checkout-modern-*` y `artifacts/qa/wallet-modern-*`.
+
+El recorrido del cliente empieza en `http://localhost:8088`: la landing explica cómo comprar y usar
+la Wallet, muestra los eventos publicados de M2 con fecha, horario, descripción, imagen opcional y
+precio desde, y permite buscarlos por nombre. **Abrir mi Wallet** está disponible en la cabecera y
+al final de la página. Cada evento lleva a su propio mapa y proceso de compra.
+
+Desde **Administrar eventos** (`/admin/eventos`), una cuenta con rol `admin` de M1 puede:
+
+- Crear un borrador con nombre, descripción, fecha, horario e imagen opcional.
+- Definir zonas con precio en MXN, color, filas y lugares por fila; M2 genera los asientos.
+- Editar los datos generales y publicar el evento cuando esté listo.
+- Cancelar un evento para retirarlo de la cartelera y liberar sus reservas. Los boletos ya vendidos
+  requieren gestionar su reembolso por separado; la cancelación no los elimina.
+
+El menú de administración también integra el panel de M1 con la misma identidad visual y una sola
+sesión, sin abrir otro puerto ni pedir un segundo inicio de sesión:
+
+- **Usuarios:** buscar cuentas, crear personal de puerta/compradores/administradores, cambiar roles,
+  activar, desbloquear y desactivar cuentas.
+- **Escáneres:** consultar dispositivos y generar códigos de un solo uso en **Agregar escáner**.
+- **Certificados:** filtrar por tipo y estado, consultar vigencia y revocar con confirmación y motivo.
+- **Actividad:** consultar la auditoría por acción y fecha; la rotación de llaves conserva su confirmación.
+
+Los enlaces directos usan `/admin/eventos#usuarios`, `#escaneres`, `#agregar-escaner`, `#certificados`
+y `#actividad`. Al cambiar de sección se comprueban los cambios pendientes en el formulario de eventos.
+En móvil, el menú superior se desplaza horizontalmente y las tablas tienen su propio desplazamiento.
+Los tokens permanecen solo en memoria y se renuevan desde la sesión común. Cerrar sesión o perder la
+capacidad de renovarla oculta todo el panel y limpia los formularios y códigos de conexión.
+
+El gateway publica las rutas de M1 bajo `/m1/ui/`, `/m1/admin/*`, `/m1/devices` y `/m1/pki/*`.
+Los permisos se comprueban en el backend de M1; un comprador recibe 403 en sus APIs administrativas.
+El panel original de `http://localhost:8000/ui/` continúa disponible. La integración reutiliza su interfaz
+y lógica, con un adaptador de sesión y estilos limitados al panel, sin duplicar las funciones de M1.
+
+Verificación de esta integración: **19/19 pruebas Playwright aprobadas (27.1 s)** en Docker,
+incluyendo los 12 recorridos existentes y siete casos de M1: gestión de cuentas con sesión única,
+renovación, cierre por vencimiento, móvil con descarte de cambios, recuperación de errores,
+permisos del comprador y compatibilidad del panel independiente. La revisión final de móvil pasó
+en 2.2 s tras ajustar el menú y el desplazamiento de las tablas. Capturas en
+`artifacts/qa/admin-m1-users.png`, `admin-m1-mobile.png` y `admin-m1-activity.png`.
+M1 reconstruido y actualizado en el Compose activo; gateway validado y recargado; 12 servicios healthy.
+
+El panel conserva la identidad oscura y lima, con una distribución de trabajo compacta. El resumen
+muestra cantidades de eventos publicados, borradores y cancelados; pulsar un contador filtra la lista.
+Se puede buscar por nombre y ordenar por fecha, nombre o lugares libres. Las filas presentan estado,
+horario, lugares libres/aforo y acciones disponibles. Los lugares libres no se convierten en una
+estimación de ventas, porque también puede haber reservas activas.
+
+El formulario calcula la capacidad a generar a medida que cambian las zonas y valida filas repetidas
+y el límite de 5,000 lugares antes de guardar. Cerrar un formulario modificado, abrir otro evento o
+salir de la sesión requiere confirmar el descarte. La actualización manual conserva la última lista
+si falla la red, y la sesión se renueva con el refresh token mientras sea válido. Los tokens siguen
+solo en memoria. Las cancelaciones mantienen su confirmación explícita.
+
+Verificación del panel: suite de 12 pruebas del portal aprobada (22.3 s), con comprobación final de
+los tres recorridos administrativos tras el ajuste del manejo de respuestas. Incluye filtros,
+contadores, orden, capacidad, protección de cambios, recuperación de errores, permisos y publicación/
+compra real con pasarela simulada. Vistas: `artifacts/qa/admin-utility-desktop.png`,
+`admin-utility-mobile.png` y `admin-utility-editor.png`.
+
+Las zonas y los precios quedan fijados al crear el evento. M2 impide cambiar fecha u horario si ya
+hay boletos vendidos. Los borradores son privados y las escrituras requieren autorización admin en
+el backend. La sesión del panel permanece en memoria; tras recargar o vencer el refresh token hay que iniciar sesión.
+
+El checkout recibe el identificador elegido y lo conserva en el mapa en vivo, la solicitud de bloqueo,
+el pago y la emisión. No comparte una selección mutable entre compradores. Sin evento en la URL,
+el checkout integrado regresa a la cartelera; un identificador inválido, borrador o cancelado devuelve
+404. Las llamadas API anteriores sin `eventId` conservan el evento predeterminado para compatibilidad.
+
+Verificación del 2 de diciembre de 2026: **7/7 pruebas Playwright aprobadas (4.4 s)** del portal y
+**20/20 pasos del smoke integrado aprobados**. Incluyen permisos admin/buyer, crear/editar/publicar/
+cancelar, cartelera vacía y con error, búsqueda, diseño móvil, dos mapas simultáneos sin cruces y
+compra real con pasarela simulada cuyo boleto aparece en la Wallet con el evento seleccionado.
+Los eventos creados por estas pruebas se cancelan al terminar. Capturas e informe: `artifacts/qa/portal-*`.
+
+Para repetir las pruebas con el sistema levantado:
+
+```powershell
+docker run --rm --network container:ticket-engine-gateway-1 `
+  -v "${PWD}/docker/e2e/portal.config.js:/qa/portal.config.js:ro" `
+  -v "${PWD}/docker/e2e/portal-tests:/qa/portal-tests:ro" `
+  -v "${PWD}/artifacts/qa:/results" `
+  -v "${PWD}/.secrets/sistema/m1-admin-password:/run/secrets/m1-admin-password:ro" `
+  ticket-engine-browser-tests:dev npx playwright test --config portal.config.js
+```
+
+### Leer el QR de la Wallet con la cámara del navegador
+
+1. Abre `http://localhost:4000` e inicia sesión con una cuenta `staff` o `admin` de M1 y tu puerta.
+2. En **Lector**, pulsa **Activar cámara** y concede el permiso. Puedes elegir la cámara; por defecto se
+   solicita la trasera en un teléfono y la disponible en una computadora.
+3. El cliente abre su boleto en la Wallet. Encuadra el QR dinámico que muestra en pantalla.
+4. El resultado aparece tanto arriba como junto a la cámara: entrada registrada, boleto ya usado,
+   QR vencido o boleto no válido. Pulsa **Escanear siguiente** para atender a otra persona.
+
+El lector decodifica los fotogramas localmente con jsQR 1.4.0 (Apache-2.0, copia y licencia en
+`modulos/m6/backend/public/vendor/`), sin CDN. Solo envía el texto `ticketId.ventana.mac`, la puerta y
+el identificador del lector a `POST /api/access/validate`, con el Bearer de la sesión del operador.
+La cámara se libera al apagarla, cerrar sesión, cambiar a Aforo/Registro u ocultar/salir de la página.
+Los permisos denegados, la ausencia de cámara y los fallos de conexión se explican en pantalla.
+
+En la misma computadora, `localhost` permite usar la cámara. Para abrir el lector con la IP de la
+computadora desde un teléfono se necesita HTTPS y exponer M6 en la LAN; HTTP con una IP no permite
+la cámara. Véase la [documentación de getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+
+Verificación del 2 de diciembre de 2026: **15/15 pruebas Playwright aprobadas (10.9 s)** en
+`docker/e2e/m6-tests/wallet-camera.spec.js`. Incluye cámara emulada con fotogramas QR reales (el
+decodificador no está simulado), autenticación, errores de permisos, selección/liberación de cámara,
+pausa entre lecturas, sesión vencida y diseño móvil. El recorrido integrado compra un asiento con
+la pasarela simulada, abre el QR en la Wallet real, lo decodifica por video/canvas, registra el ingreso
+en M6, comprueba `USADO` en M4 y rechaza el segundo ingreso. No sustituye la prueba con una cámara física.
+
+Para repetir la suite con el sistema levantado (crea cuentas y un boleto de prueba):
+
+```powershell
+docker run --rm --network container:ticket-engine-m6-validator-1 `
+  -v "${PWD}/docker/e2e/m6-camera.config.js:/qa/m6-camera.config.js:ro" `
+  -v "${PWD}/docker/e2e/m6-tests:/qa/m6-tests:ro" `
+  -v "${PWD}/artifacts/qa:/results" `
+  -v "${PWD}/.secrets/sistema/m1-admin-password:/run/secrets/m1-admin-password:ro" `
+  ticket-engine-browser-tests:dev npx playwright test --config m6-camera.config.js
+```
+
+La imagen de pruebas se construye con `docker compose --profile tools build browser-tests`.
 
 ## Origen de cada módulo
 
@@ -99,6 +245,14 @@ tenga que conocer direcciones internas. Cada base de datos vive en una red inter
 `{date,event,seat,ticketId,titular}` canonizado. Ahora, cuando `signatureECDSA` es un JWS compacto,
 ambos verifican ES256 sobre `header.payload` con la llave pública de M4 y comparan los claims con los
 datos mostrados o registrados. Los boletos de demostración de M5 y M6 siguen funcionando con su formato.
+
+**El portal del gateway envía CSP.** `/`, `/portal/` y `/admin/eventos` se sirven con
+`Content-Security-Policy` desde `integracion/gateway/nginx.conf`: scripts, estilos, fuentes y
+conexiones solo del mismo origen, sin código en línea, `object-src 'none'`, `base-uri 'none'` y
+`frame-ancestors 'none'`. La cartelera admite portadas de eventos `https:`; la administración, que
+guarda la sesión del administrador e incluye el panel de M1, solo imágenes propias o `data:`. Una
+portada `http:` no se muestra (queda la letra inicial). `portal-tests/csp.spec.js` y la prueba de sesión
+compartida de M1 fallan ante cualquier violación de la política.
 
 **`SK_session` la deriva M4.** Ningún módulo la entregaba (M4 decía que era de M5; M6 suponía que M4
 la guardaba). M5 es solo cliente y M6 la necesita para validar el QR. M4 la deriva sin tocar su
@@ -201,6 +355,24 @@ Cinco frentes que faltaban, desarrollados en paralelo y verificados juntos al fi
 - `m6/backend/src/m2Sync.js` lee de M2 el evento a la venta (o `M2_EVENTO_ID`), sus zonas y la capacidad cada
   30 s; si M2 cae conserva el último dato bueno. Cada boleto de M4 queda en la zona real de su asiento.
 - El panel muestra el evento de M2, zonas con su color, capacidad, vendidos (M2) y personas dentro (M6).
+- La validación en puerta usa ese mismo evento: compara el ID firmado del boleto con el evento
+  operativo de M2 antes de marcarlo como usado. Un QR auténtico de otra función responde
+  `WRONG_EVENT` y muestra **«Este boleto es para otro evento»** en web y Expo; el intento queda en
+  auditoría, conserva el boleto sin utilizar y no modifica el aforo ni informa un ingreso a M4.
+  Si no hay evento publicado de M2 sincronizado, responde `EVENT_UNAVAILABLE` sin recurrir al demo.
+  Todas las puertas de una instancia comparten el evento configurado para su aforo. El cuerpo de la
+  petición del teléfono no puede sustituirlo. La caché de cámara también se separa por evento.
+- Verificación del control de evento: **12/12 pruebas aisladas** de M6 y **17/17 pruebas del lector**
+  aprobadas en Docker (suite de navegador: 16.9 s). Incluye boleto del evento correcto, otra función,
+  ID no firmado, intentos simultáneos, evento no disponible, cambio de evento con caché y QR real de
+  Wallet sin consumirlo al rechazar. Regresiones M4: 5/5 de ingresos y 9/9 de PKI aprobadas.
+  Captura: `artifacts/qa/m6-wrong-event.png`.
+- Expo: paquete Android generado correctamente con Metro (652 módulos) y revisión de compilación de
+  JavaScript aprobada con `tsc --allowJs --noEmit` en una copia temporal en Docker. No hay `tsconfig`
+  en el proyecto móvil para una comprobación completa de tipos. `expo lint` detecta 2 errores de
+  `react-hooks/set-state-in-effect` y 13 avisos que también aparecen en el archivo original de Git;
+  los cambios de esta tarea no añaden errores. Informes en `artifacts/qa/m6-mobile-*.log`.
+  La prueba física en Expo Go sigue pendiente.
 
 ### 3. El ingreso en puerta regresa a M4 y a la Wallet
 - M4: tabla nueva de solo inserción `ticket_entries` (`DB/migrations/003-ticket-entries.sql`) y

@@ -14,6 +14,33 @@
     ]
   },
   "features": [
+    {"id":12,"name":"m6_event_gate_validation","module":"api","title":"Rechazar en M6 boletos de otro evento sin registrar ingreso","allowed_paths":["modulos/m6/","docker/e2e/m6-tests/","integracion/scripts/","docs/integracion-general.md"],"status":"done","verification_result":"12/12 pruebas aisladas del control de evento; 17/17 del lector Playwright (16.9 s); 5/5 de ingresos M4 y 9/9 PKI aprobadas en Docker. Evento firmado comparado con evento M2 del aforo, WRONG_EVENT/EVENT_UNAVAILABLE sin consumir boleto, auditoría y caché separada por evento. Lectura real Wallet de dos eventos verificada en la imagen final. Expo genera paquete Android (652 módulos); revisión JS tsc aprobada. Lint mantiene 2 errores y 13 avisos previos, confirmados contra HEAD; prueba física Expo Go pendiente. M6 actualizado y 12 servicios healthy. Evidencia en docs/integracion-general.md y artifacts/qa."},
+    {"id":11,"name":"m1_admin_integration","module":"frontend","title":"Integrar M1 en el administrador con sesión compartida y navegación unificada","allowed_paths":["integracion/gateway/","modulos/m1-auth/admin-ui/","docker/e2e/portal-tests/","docs/integracion-general.md"],"status":"done","verification_result":"19/19 pruebas Playwright aprobadas en Docker (27.1 s); revisión final móvil aprobada (2.2 s). Sesión compartida, usuarios/roles/estados, dispositivos, certificados, auditoría, renovación, vencimiento, permisos y panel independiente verificados. M1 reconstruido y actualizado, nginx validado/recargado y 12 servicios healthy. Evidencia en docs/integracion-general.md y artifacts/qa/admin-m1-*.png."},
+    {"id":10,"name":"admin_events_utility","module":"frontend","title":"Unificar identidad y mejorar utilidad de administración de eventos","allowed_paths":["integracion/gateway/portada/","docker/e2e/portal-tests/","docs/integracion-general.md"],"status":"done","verification_result":"12/12 pruebas del portal aprobadas (22.3 s) y revisión final de los 3 recorridos administrativos: permisos, utilidad y publicación/compra. Panel oscuro con filtros, contadores, orden, capacidad, protección de cambios y recuperación de errores. Capturas admin-utility-* en artifacts/qa. Gateway sirve la versión actual por volumen."},
+    {"id":9,"name":"checkout_wallet_identity","module":"frontend","title":"Unificar boletera y Wallet con el diseño inmersivo y mapa de asientos animado","allowed_paths":["modulos/m3-pagos/Modulo3/public/","modulos/m3-pagos/Modulo3/resources/views/checkout.blade.php","modulos/m5-wallet/","integracion/gateway/portada/","docker/e2e/","docs/integracion-general.md"],"status":"done","verification_result":"11/11 pruebas Playwright del portal aprobadas (21.3 s) y lectura del QR real de Wallet con cámara emulada aprobada (6.4 s), USADO y reingreso rechazado. Recursos visuales cacheados sin conexión. M3 actualizado y healthy. Capturas checkout-modern-* y wallet-modern-* en artifacts/qa."},
+    {"id":8,"name":"immersive_landing","module":"frontend","title":"Rediseñar la landing con GSAP, Three.js y nueva tipografía","allowed_paths":["integracion/gateway/portada/","docker/e2e/portal-tests/","docs/integracion-general.md"],"status":"done","verification_result":"8/8 pruebas Playwright aprobadas (15.3 s); GSAP local, Three.js con WebGL real sin errores, movimiento reducido y alternativa CSS. Capturas landing-modern-preview.png y landing-modern-mobile.png en artifacts/qa. Compra por evento y Wallet verificadas."},
+    {
+      "id": 7,
+      "name": "event_landing_and_admin",
+      "module": "frontend",
+      "title": "Iniciar el recorrido con cartelera, administración de eventos y acceso a Wallet",
+      "allowed_paths": ["integracion/gateway/", "modulos/m3-pagos/Modulo3/app/", "modulos/m3-pagos/Modulo3/routes/", "modulos/m3-pagos/Modulo3/resources/views/checkout.blade.php", "modulos/m3-pagos/Modulo3/public/js/checkout.js", "docker/e2e/", "docs/integracion-general.md"],
+      "deliverables": ["Landing con eventos publicados y acceso a Wallet", "Administración autenticada de eventos de M2", "Compra ligada al evento seleccionado", "Pruebas de navegador y despliegue local verificado"],
+      "verification": ["Playwright del recorrido de cartelera, administración y compra", "Servicios Docker saludables"],
+      "status": "done",
+      "verification_result": "7/7 pruebas Playwright aprobadas (4.4 s): cartelera, permisos, administración y compra del evento elegido hasta Wallet; 20/20 pasos del smoke general aprobados. M3 actualizado y gateway recargado. Evidencia en artifacts/qa/portal-* y docs/integracion-general.md."
+    },
+    {
+      "id": 6,
+      "name": "wallet_camera_scanner",
+      "module": "frontend",
+      "title": "Leer los QR de la Wallet desde la cámara del validador web M6",
+      "allowed_paths": ["modulos/m6/backend/public/", "docker/e2e/", "docs/integracion-general.md"],
+      "deliverables": ["Cámara con permisos y selección de dispositivo", "Lectura local del QR de M5 y validación con la sesión del operador", "Pausa entre boletos y liberación de la cámara", "Pruebas de navegador y servicio Docker actualizado"],
+      "verification": ["Pruebas Playwright del lector de cámara", "Flujo Wallet a puerta con un boleto real local", "Salud del servicio M6 en Docker"],
+      "status": "done",
+      "verification_result": "15/15 pruebas Playwright aprobadas en Docker (10.9 s): permisos, sesión, cámara y QR real de Wallet; ingreso USADO en M4 y reingreso rechazado. Imagen M6 reconstruida y servicio healthy. Capturas e informe en artifacts/qa; operación en docs/integracion-general.md. Cámara física pendiente de prueba manual."
+    },
     {
       "id": 3,
       "name": "complete_emission_backend",
