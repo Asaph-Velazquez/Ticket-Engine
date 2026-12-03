@@ -386,7 +386,7 @@ header {
 }
 
 /* =====================================================================
-   TEMA ESTILO iOS (modo oscuro)
+   TEMA CLARO (paleta común del sistema integrado)
    Colores y botones tomados del módulo Taquilla para que ambos coincidan.
    Para probar el modo claro basta con cambiar los valores de :root:
      --bg #f5f5f7, --cell #ffffff, --fill #e8e8ed, --text #1d1d1f,
@@ -397,19 +397,24 @@ header {
    Para volver al diseño anterior basta con borrar este bloque.
    ===================================================================== */
 :root {
-  --bg: #000000;
-  --cell: #1c1c1e;
-  --fill: #2c2c2e;
-  --text: #f5f5f7;
-  --text-2: #a1a1a6;
-  --hairline: #38383a;
-  --accent: #2997ff;
-  --accent-hover: #47a6ff;
-  --accent-soft: rgba(41, 151, 255, 0.16);
-  --ok: #30d158;
-  --ok-soft: rgba(48, 209, 88, 0.14);
-  --glass: rgba(22, 22, 23, 0.72);
-  --shadow: none;
+  color-scheme: light;
+  --bg: #eef2f7;
+  --cell: #ffffff;
+  --fill: #e8ecf2;
+  --text: #18212f;
+  --text-2: #5b6577;
+  --hairline: #d9dfe8;
+  --accent: #2b54d9;
+  --accent-hover: #2143b5;
+  --accent-soft: #e8eefc;
+  --ok: #137a4b;
+  --ok-soft: #e4f4ec;
+  --bad: #c2362b;
+  --bad-soft: #fbe9e7;
+  --warn: #a86400;
+  --warn-soft: #fbf1df;
+  --glass: rgba(255, 255, 255, 0.82);
+  --shadow: 0 1px 2px rgba(24, 33, 47, 0.05), 0 8px 24px rgba(24, 33, 47, 0.06);
 }
 
 * { letter-spacing: -0.01em; }
@@ -419,7 +424,7 @@ body { background: var(--bg); color: var(--text); }
 .app-container {
   background: var(--bg);
   border-color: var(--hairline);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 24px 60px rgba(24, 33, 47, 0.10);
 }
 
 header {
@@ -440,7 +445,21 @@ header {
 .form-group label,
 .ticket-info { color: var(--text-2); }
 
-.section-title { letter-spacing: 0.04em; }
+.section-title {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* El ID del boleto es largo: va en su propio renglón, más chico y sin cortar números a la mitad. */
+.ticket-item p.ticket-id strong {
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
 
 /* Login */
 .form-group input {
@@ -453,15 +472,15 @@ header {
 .login-icon { color: var(--accent); }
 
 .form-error {
-  color: #ff453a;
+  color: var(--bad);
   font-size: 0.8rem;
   text-align: left;
   margin: -4px 0 14px;
 }
 
 .aviso-simulado {
-  background: rgba(255, 159, 10, 0.14);
-  color: #ff9f0a;
+  background: var(--warn-soft);
+  color: var(--warn);
   font-size: 0.75rem;
   border-radius: 10px;
   padding: 8px 12px;
@@ -534,24 +553,32 @@ header {
   color: var(--ok);
   border: none;
   border-radius: 980px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+.badge .icon { width: 15px; height: 15px; }
+.badge-pending .icon { animation: badge-spin 1s linear infinite; }
+.badge-used { background: var(--fill); color: var(--text-2); }
+@keyframes badge-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .badge-pending .icon { animation: none; } }
 .ticket-title { color: var(--text); letter-spacing: -0.02em; }
-.qr-card { box-shadow: none; border: 1px solid var(--hairline); }
+.qr-card { box-shadow: none; border: 1px solid var(--hairline); background: #ffffff; }
 
 /* Escaneo más visible: brillo difuminado con una línea nítida en el centro */
 .qr-card::before {
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(41, 151, 255, 0.12) 30%,
-    rgba(41, 151, 255, 0.45) 47%,
-    rgba(41, 151, 255, 1) 50%,
-    rgba(41, 151, 255, 0.45) 53%,
-    rgba(41, 151, 255, 0.12) 70%,
+    rgba(43, 84, 217, 0.12) 30%,
+    rgba(43, 84, 217, 0.45) 47%,
+    rgba(43, 84, 217, 1) 50%,
+    rgba(43, 84, 217, 0.45) 53%,
+    rgba(43, 84, 217, 0.12) 70%,
     transparent 100%
   );
 }
-.timer-container { background: var(--bg); }
+.timer-container { background: var(--fill); }
 .timer-container p { color: var(--text-2); }
 #timer-sec { color: var(--accent); }
 .progress-bar { background: var(--fill); }
@@ -573,7 +600,7 @@ header {
 }
 
 .status-msg.error {
-  color: #ff453a;
+  color: var(--bad);
 }
 
 .badge-pending {
@@ -582,16 +609,67 @@ header {
 }
 
 .badge-error {
-  background: rgba(255, 69, 58, 0.14);
-  color: #ff453a;
+  background: var(--bad-soft);
+  color: var(--bad);
 }
 
 /* Boleto que no se pudo descifrar: el diseño nuevo no tiene borde izquierdo,
    así que se marca la franja superior en rojo */
 .ticket-item.damaged .ticket-head {
-  background: rgba(255, 69, 58, 0.14);
+  background: var(--bad-soft);
 }
 
 .ticket-item.damaged h3 {
-  color: #ff453a;
+  color: var(--bad);
 }
+
+/* =====================================================================
+   BOLETO MÁS LEGIBLE (integración general): datos que el comprador
+   reconoce, asiento grande, notas de estado y ayuda junto al QR.
+   ===================================================================== */
+.section-sub {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-2);
+  margin: 26px 0 12px;
+}
+.ticket-list { display: flex; flex-direction: column; gap: 14px; }
+
+.ticket-item .ticket-head h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 6px; }
+.ticket-item .meta,
+.ticket-info { color: var(--text-2); font-size: 0.82rem; display: flex; align-items: center; gap: 6px; }
+.ticket-item .meta .icon,
+.ticket-info .icon { width: 14px; height: 14px; flex: none; color: var(--text-2); }
+.ticket-item .meta + .meta { margin-top: 2px; }
+
+.ticket-body { grid-template-columns: auto 1fr; gap: 6px 22px; align-items: end; }
+.cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cell-label { font-size: 0.72rem; color: var(--text-2); }
+.cell strong { color: var(--text); font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
+.cell .seat-big { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+
+.ticket-note {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  background: var(--fill);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  text-align: left;
+}
+.btn-ticket { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.btn-ticket .icon { width: 16px; height: 16px; }
+.ticket-item.used { opacity: 0.85; }
+.ticket-item.used .ticket-head { background: var(--fill); }
+.ticket-item.used .btn-ticket { background: transparent; color: var(--text-2); border: 1px solid var(--hairline); }
+.ticket-item.damaged .ticket-note { background: var(--bad-soft); color: var(--bad); }
+
+/* Detalle */
+.btn-back { display: inline-flex; align-items: center; gap: 6px; }
+.btn-back .icon { width: 15px; height: 15px; }
+#view-detail .ticket-head { text-align: left; }
+#view-detail .ticket-title { font-size: 1.3rem; margin: 8px 0 6px; }
+.detail-cells { display: grid !important; grid-template-columns: auto 1fr; gap: 6px 22px; margin-top: 12px; align-items: end; }
+.qr-help { font-size: 0.85rem; color: var(--text); text-align: center; margin: 2px 6px 12px; line-height: 1.45; }
+.ticket-ref { justify-content: center; font-size: 0.68rem !important; margin-top: 12px; overflow-wrap: anywhere; }
+.time { color: var(--text-2); }

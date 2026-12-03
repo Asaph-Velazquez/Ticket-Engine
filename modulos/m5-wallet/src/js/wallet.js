@@ -110,6 +110,7 @@ async function signatureProblem(ticket, database) {
 // (event, date, seat, titular), version anterior del contrato (eventDetails) y prueba de cripto (evento, fecha, asiento).
 export function describeTicket(ticket) {
   const d = ticket.eventDetails ?? {};
+  const c = jwsClaims(ticket.signatureECDSA);
   return {
     ticketId: ticket.ticketId,
     name: d.name ?? ticket.event ?? ticket.evento ?? `Boleto ${ticket.ticketId}`,
@@ -117,7 +118,27 @@ export function describeTicket(ticket) {
     seat: d.seat ?? ticket.seat ?? ticket.asiento ?? "",
     holder: d.holder ?? ticket.titular ?? "",
     status: ticket.status,
+    // Solo para mostrar (boletos del Modulo 4): la firma se verifica aparte en loadTicket.
+    venue: c?.venue ?? "",
+    time: Number.isInteger(c?.eventStartsAt) ? horaLocal(c.eventStartsAt) : "",
   };
+}
+
+// Claims del JWS sin verificar (base64url del payload); null si no es un JWS.
+function jwsClaims(token) {
+  if (!isCompactJws(token)) return null;
+  try {
+    const p = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(decodeURIComponent(escape(atob(p + "===".slice((p.length + 3) % 4)))));
+  } catch {
+    return null;
+  }
+}
+
+function horaLocal(epochSeconds) {
+  return new Date(epochSeconds * 1000).toLocaleTimeString("es-MX", {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Mexico_City",
+  });
 }
 
 // Lista "Mis boletos". Un boleto danado llega como { ticketId, status, error } y no bloquea a los demas.
