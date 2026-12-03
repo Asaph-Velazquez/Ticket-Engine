@@ -54,8 +54,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-            const detail = Array.isArray(json.detail) ? json.detail.map((d) => d.msg).join('; ') : (json.detail || json.title);
-            throw new Error(detail || `Módulo 1 respondió ${res.status}`);
+            // Mensajes para el comprador; el detalle técnico de M1 queda en la consola.
+            console.warn('[cuenta]', res.status, json);
+            const campos = JSON.stringify(json.errors || json.detail || '');
+            const mensaje = {
+                401: 'Correo o contraseña incorrectos.',
+                409: 'Ya existe una cuenta con ese correo. Inicia sesión.',
+                429: 'Hiciste muchos intentos seguidos. Espera un momento y vuelve a intentarlo.',
+            }[res.status]
+                || (res.status === 422 && campos.includes('email') ? 'Revisa que el correo esté bien escrito.' : null)
+                || (res.status === 422 && campos.includes('password') ? 'La contraseña debe tener al menos 8 caracteres.' : null)
+                || (typeof json.detail === 'string' ? json.detail : null)
+                || 'No pudimos entrar a tu cuenta. Intenta de nuevo.';
+            throw new Error(mensaje);
         }
         return json;
     }
@@ -102,8 +113,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function showMessage(text, type = 'info') {
         statusBox.textContent = text;
-        statusBox.className = `alert ${type}`;
+        statusBox.className = text ? `alert ${type}` : 'alert hidden';
     }
+
+    // ---------- Pasos de la compra: asientos -> cuenta -> pago -> listo ----------
+    const STEPS = ['asientos', 'cuenta', 'pago', 'listo'];
+    function goTo(step) {
+        document.querySelectorAll('[data-step]').forEach((el) => el.classList.toggle('hidden', el.dataset.step !== step));
+        const idx = STEPS.indexOf(step);
+        document.querySelectorAll('#stepper li').forEach((li) => {
+            const i = STEPS.indexOf(li.dataset.for);
+            li.classList.toggle('done', i < idx);
+            if (i === idx) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+        });
+        showMessage('');
+        const card = document.querySelector(`[data-step="${step}"]`);
+        if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.back)));
 
     function formatCurrency(amountMinor, currency) {
         return new Intl.NumberFormat('es-MX', {
@@ -161,14 +188,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const labels = [...selected].map(labelOf);
-        document.getElementById('seat-id').textContent = labels.length ? labels.join(', ') : 'Ninguno';
-        btnReserve.disabled = !loggedIn() || selected.size === 0 || paid;
-        btnReserve.textContent = selected.size > 1
-            ? `Apartar ${selected.size} asientos`
-            : 'Apartar asiento elegido';
-        if (!loggedIn() && selected.size) {
-            btnReserve.textContent = 'Inicia sesión para apartar';
-        }
+        document.getElementById('seat-id').textContent = labels.length ? labels.join(', ') : 'Ninguno todavía';
+        btnReserve.disabled = selected.size === 0 || paid;
+        btnReserve.textContent = selected.size === 0
+            ? 'Elige al menos un asiento'
+            : `Continuar con ${selected.size} asiento${selected.size > 1 ? 's' : ''}`;
     }
 
     function setSeatStatus(id, status) {
@@ -177,7 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (status !== 'FREE' && selected.has(id)) {
             // Otro comprador lo tomó mientras lo tenías elegido.
             selected.delete(id);
-            showMessage(`El asiento ${labelOf(id)} acaba de ser ${status === 'SOLD' ? 'vendido' : 'apartado'} por otra persona.`, 'error');
+            showMessage(`Otra persona acaba de ${status === 'SOLD' ? 'comprar' : 'apartar'} el asiento ${labelOf(id)}. Elige otro.`, 'error');
             updateSelectionUi();
         }
         paintSeat(id);
@@ -191,7 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 selected.delete(id);
             } else {
                 if (selected.size >= maxSeats) {
-                    showMessage(`Puedes elegir hasta ${maxSeats} asiento${maxSeats > 1 ? 's' : ''} por orden.`, 'error');
+                    showMessage(`Puedes elegir hasta ${maxSeats} asiento${maxSeats > 1 ? 's' : ''} por compra.`, 'error');
                     return;
                 }
                 selected.add(id);
@@ -225,7 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function startLiveMap() {
         if (!config.liveEventId) return; // M2 simulado: mapa estático como antes
         if (!('WebSocket' in window) || !(window.crypto && window.crypto.subtle) || !window.isSecureContext) {
-            setLive('unavailable', 'Mapa en vivo no disponible (se usa la lista actual)');
+            setLive('unavailable', 'Sin actualización en vivo');
             return;
         }
 
@@ -236,7 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Espera creciente con un poco de azar: 1 s, 2 s, 4 s… hasta 30 s.
             const delay = Math.min(30000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 400);
             attempt = Math.min(attempt + 1, 5);
-            setLive('reconnecting', `Mapa en vivo: reconectando en ${Math.round(delay / 1000)} s…`);
+            setLive('reconnecting', 'Reconectando…');
             setTimeout(connect, delay);
         };
 
@@ -287,7 +311,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         setSeatStatus(a.id, M2_STATUS[a.estado]);
                     }
                     attempt = 0;
-                    setLive('live', 'Mapa en vivo');
+                    setLive('live', 'En vivo');
                 } else if (m.type === 'seat_update') {
                     const prev = seatVersions.has(p.asiento_id) ? seatVersions.get(p.asiento_id) : -1;
                     if (!Number.isInteger(p.version) || p.version <= prev) return; // viejo o repetido
@@ -305,7 +329,7 @@ document.addEventListener('DOMContentLoaded', () => {
             };
         };
 
-        setLive('connecting', 'Mapa en vivo: conectando…');
+        setLive('connecting', 'Conectando…');
         connect();
     }
 
@@ -319,7 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
         seats.forEach((s) => {
             const li = document.createElement('li');
             const a = document.createElement('span');
-            a.textContent = `Asiento ${s.seatId}${s.zona ? ` · ${s.zona}` : ''}`;
+            a.textContent = `${s.seatId}${s.zona ? ` (${s.zona.charAt(0)}${s.zona.slice(1).toLowerCase()})` : ''}`;
             const b = document.createElement('strong');
             b.textContent = formatCurrency(s.amountMinor, currency);
             li.append(a, b);
@@ -337,19 +361,21 @@ document.addEventListener('DOMContentLoaded', () => {
         mine.clear();
         previous.forEach(paintSeat);
         seatEls.forEach((_, id) => paintSeat(id));
-        document.getElementById('reservation-id').textContent = 'Sin apartar';
+        document.getElementById('reservation-id').textContent = 'sin apartar';
         document.getElementById('lock-status').textContent = lockText;
         document.getElementById('countdown-timer').textContent = '--:--';
+        document.getElementById('timer-box').classList.add('hidden');
         document.getElementById('total-amount').textContent = formatCurrency(0, 'MXN');
         renderBreakdown([], 'MXN');
         ['step-ecdh', 'step-hkdf', 'step-stripe'].forEach((s) => setStepState(s, 'pending'));
         simForm.classList.add('hidden');
         stripeForm.classList.add('hidden');
         simForm.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-        if (loggedIn()) metadataForm.classList.remove('hidden');
+        metadataForm.classList.remove('hidden');
         btnInit.disabled = true;
-        btnInit.textContent = 'Cifrar orden y continuar al pago';
+        btnInit.textContent = 'Continuar al pago';
         updateSelectionUi();
+        goTo('asientos');
     }
 
     function startCountdown(remainingSeconds) {
@@ -372,12 +398,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 clearInterval(countdownInterval);
                 const reservationId = activeReservationId;
                 btnConfirm.disabled = true;
-                showMessage('El tiempo de retención terminó. Tus asientos fueron liberados; puedes elegir de nuevo.', 'error');
                 if (reservationId) {
                     await api('/asientos/expirar', { reservationId }).catch(() => {});
                 }
-                resetReservation('Liberado por tiempo');
-                timerEl.textContent = '00:00 (Expirado)';
+                resetReservation('Se liberaron por tiempo');
+                showMessage('Se terminó el tiempo para pagar y tus asientos se liberaron. Puedes elegirlos de nuevo.', 'error');
                 return;
             }
             render();
@@ -388,9 +413,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (activeReservationId || selected.size === 0 || !loggedIn()) return;
         btnReserve.disabled = true;
         const seatIds = [...selected];
-        showMessage(`Apartando ${seatIds.length} asiento${seatIds.length > 1 ? 's' : ''} en el Módulo 2...`, 'info');
+        btnReserve.textContent = 'Apartando…';
+        showMessage('Apartando tus asientos…', 'info');
         try {
-            const { res: lockRes, data: lockData } = await api('/asientos/reservar', { seatIds });
+            const { res: lockRes, data: lockData } = await api('/asientos/reservar', {
+                seatIds,
+                ...(config.liveEventId ? { eventId: config.liveEventId } : {}),
+            });
             if (!lockRes.ok || lockData.status !== 'ok') {
                 throw new Error(lockData.message || 'Los asientos no están disponibles.');
             }
@@ -407,7 +436,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const { res: response, data } = await api('/sesion', { reservationId: activeReservationId });
             if (!response.ok || data.status !== 'ok') {
-                throw new Error(data.message || 'No se pudo iniciar la sesión ECDH.');
+                throw new Error(data.message || 'No pudimos preparar tu pago. Intenta de nuevo.');
             }
 
             ecdhSession = data.session;
@@ -415,29 +444,47 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('event-name').textContent = summary.eventName;
             document.getElementById('event-venue').textContent = summary.venue;
             document.getElementById('seat-id').textContent = summary.seatId;
+            const n = (summary.seats || []).length || 1;
             document.getElementById('lock-status').textContent =
-                (summary.seats || []).length > 1 ? `${summary.seats.length} asientos bloqueados` : 'Asiento bloqueado';
+                n > 1 ? `Tus ${n} asientos están apartados` : 'Tu asiento está apartado';
             document.getElementById('total-amount').textContent = formatCurrency(summary.amountMinor, summary.currency);
+            document.getElementById('timer-box').classList.remove('hidden');
             renderBreakdown(summary.seats, summary.currency);
 
             setStepState('step-ecdh', 'done');
             btnInit.disabled = false;
-            showMessage('Asientos apartados. Completa tus datos para cifrar la orden.', 'info');
+            goTo('pago');
         } catch (err) {
             setStepState('step-ecdh', 'error');
             if (activeReservationId) {
                 // El bloqueo existe pero falló la sesión: se suelta para no retener asientos.
                 await api('/asientos/expirar', { reservationId: activeReservationId }).catch(() => {});
-                resetReservation('No disponible');
+                resetReservation('Aún no apartas asientos');
             } else {
-                document.getElementById('lock-status').textContent = 'No disponible';
+                goTo('asientos');
                 updateSelectionUi();
             }
             showMessage(err.message, 'error');
         }
     }
 
-    btnReserve.addEventListener('click', reserveSelected);
+    // "Continuar": sin sesión pasa a la cuenta; con sesión aparta y va al pago.
+    btnReserve.addEventListener('click', () => {
+        if (!loggedIn()) {
+            goTo('cuenta');
+            document.getElementById('login-email')?.focus();
+            return;
+        }
+        reserveSelected();
+    });
+
+    // "Cambiar asientos" desde el pago: suelta el bloqueo actual.
+    document.getElementById('btn-cancel-order')?.addEventListener('click', async () => {
+        if (activeReservationId && !paid) {
+            await api('/asientos/expirar', { reservationId: activeReservationId }).catch(() => {});
+        }
+        resetReservation('Aún no apartas asientos');
+    });
 
     // ---------- Validador de tarjeta (Luhn + BIN) ----------
     function isValidLuhn(cardNumber) {
@@ -455,6 +502,33 @@ document.addEventListener('DOMContentLoaded', () => {
         return sum % 10 === 0;
     }
 
+    // Icono del sprite SVG de la vista (#i-…), sin emojis.
+    function icon(name) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'icon');
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS(ns, 'use');
+        use.setAttribute('href', `#i-${name}`);
+        svg.appendChild(use);
+        return svg;
+    }
+
+    // Renglones con icono para el resultado del validador de tarjeta.
+    function setBinResult(el, tone, rows) {
+        el.replaceChildren();
+        el.dataset.tone = tone;
+        rows.forEach(([name, text, strong]) => {
+            const row = document.createElement('span');
+            row.className = 'icon-row';
+            row.appendChild(icon(name));
+            const t = document.createElement(strong ? 'strong' : 'span');
+            t.textContent = text;
+            row.appendChild(t);
+            el.appendChild(row);
+        });
+    }
+
     document.getElementById('btn-check-bin')?.addEventListener('click', async () => {
         const raw = document.getElementById('bin-input').value.replace(/\D/g, '');
         const resultEl = document.getElementById('bin-result');
@@ -465,7 +539,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!isValidLuhn(raw)) {
-            resultEl.innerHTML = '❌ <strong>Numero de tarjeta invalido</strong> (no pasa la verificacion matematica Luhn).';
+            setBinResult(resultEl, 'error', [['circle-x', 'Número de tarjeta inválido: no pasa la verificación de Luhn.', true]]);
             return;
         }
 
@@ -478,18 +552,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const json = await res.json();
             if (!res.ok) throw new Error(json.message || 'BIN no encontrado');
             const d = json.data;
-            resultEl.replaceChildren();
-            const lines = [
-                `✅ Tarjeta válida (**** ${last4})`,
-                `🏦 Banco: ${d.bank}`,
-                `💳 Red / Tipo: ${d.scheme} · ${d.type} (${d.tier || 'ESTÁNDAR'}) · 🌍 País: ${d.country}`,
-            ];
-            lines.forEach((t, i) => {
-                if (i) resultEl.appendChild(document.createElement('br'));
-                resultEl.appendChild(document.createTextNode(t));
-            });
+            setBinResult(resultEl, 'success', [
+                ['circle-check', `Tarjeta válida (**** ${last4})`, true],
+                ['landmark', `Banco: ${d.bank}`],
+                ['credit-card', `Red y tipo: ${d.scheme} ${d.type} (${d.tier || 'estándar'})`],
+                ['globe', `País: ${d.country}`],
+            ]);
         } catch (err) {
-            resultEl.textContent = `⚠️ Luhn valido (**** ${last4}), pero: ${err.message}`;
+            setBinResult(resultEl, 'warning', [['triangle-alert', `Luhn válido (**** ${last4}), pero ${err.message}`]]);
         }
     });
 
@@ -560,13 +630,13 @@ document.addEventListener('DOMContentLoaded', () => {
     metadataForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!ecdhSession) {
-            showMessage('Primero aparta tus asientos.', 'error');
+            showMessage('Primero elige y aparta tus asientos.', 'error');
             return;
         }
 
         btnInit.disabled = true;
-        btnInit.textContent = 'Cifrando con AES-256-GCM...';
-        showMessage('Derivando llave efimera y cifrando metadatos de la orden...', 'info');
+        btnInit.textContent = 'Protegiendo tus datos…';
+        showMessage('');
 
         try {
             const buyerName = document.getElementById('buyer-name').value.trim();
@@ -590,16 +660,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 ciphertext: encrypted.ciphertext,
             });
             if (!response.ok || data.status !== 'ok') {
-                throw new Error(data.message || 'Error al crear el intento de pago.');
+                throw new Error(data.message || 'No pudimos preparar tu pago. Intenta de nuevo.');
             }
 
             paymentId = data.paymentId;
-            const totalText = data.amountMinor !== undefined ? ` Total ${formatCurrency(data.amountMinor, data.currency)}.` : '';
             if (data.gateway === 'simulado') {
                 metadataForm.classList.add('hidden');
                 simForm.classList.remove('hidden');
                 setStepState('step-stripe', 'done');
-                showMessage(`Orden ${data.orderId} creada.${totalText} Pasarela simulada lista.`, 'info');
                 return;
             }
 
@@ -607,11 +675,12 @@ document.addEventListener('DOMContentLoaded', () => {
             elements = stripe.elements({
                 clientSecret: data.clientSecret,
                 appearance: {
-                    theme: 'night',
+                    theme: 'stripe',
                     variables: {
-                        colorPrimary: '#3b82f6',
-                        colorBackground: '#1e293b',
-                        colorText: '#f8fafc',
+                        colorPrimary: '#2b54d9',
+                        colorBackground: '#ffffff',
+                        colorText: '#18212f',
+                        fontFamily: 'Manrope, system-ui, sans-serif',
                         borderRadius: '10px',
                     },
                 },
@@ -627,12 +696,12 @@ document.addEventListener('DOMContentLoaded', () => {
             metadataForm.classList.add('hidden');
             stripeForm.classList.remove('hidden');
             setStepState('step-stripe', 'done');
-            showMessage(`Orden ${data.orderId} creada.${totalText} Ingresa los datos de tu tarjeta en Stripe Sandbox.`, 'info');
+            showMessage('Escribe los datos de tu tarjeta para terminar.', 'info');
         } catch (err) {
             setStepState('step-hkdf', 'error');
             showMessage(err.message, 'error');
             btnInit.disabled = false;
-            btnInit.textContent = 'Cifrar orden y continuar al pago';
+            btnInit.textContent = 'Continuar al pago';
         }
     });
 
@@ -641,8 +710,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!stripe || !elements) return;
 
         btnConfirm.disabled = true;
-        btnConfirm.textContent = 'Procesando con Stripe...';
-        showMessage('Enviando pago directamente a Stripe Sandbox...', 'info');
+        btnConfirm.textContent = 'Procesando pago…';
+        showMessage('');
 
         const { error, paymentIntent } = await stripe.confirmPayment({
             elements,
@@ -650,18 +719,17 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (error) {
-            showMessage(`Pago rechazado: ${error.message}`, 'error');
+            showMessage(`Tu banco rechazó el pago: ${error.message} Revisa los datos o usa otra tarjeta.`, 'error');
             btnConfirm.disabled = false;
             btnConfirm.textContent = 'Pagar ahora';
         } else if (paymentIntent && paymentIntent.status === 'succeeded') {
             if (countdownInterval) clearInterval(countdownInterval);
             paid = true;
             document.getElementById('lock-status').textContent = 'Pagado';
-            showMessage(
-                `Pago aprobado en Stripe (${paymentIntent.id}). El Webhook confirmara tu orden y disparara la emision de un boleto por asiento en el Modulo 4.`,
-                'success'
-            );
-            btnConfirm.textContent = 'Pago completado';
+            document.getElementById('timer-box').classList.add('hidden');
+            document.getElementById('done-title').textContent = 'Pago aprobado';
+            document.getElementById('done-hint').textContent = 'En unos segundos tus boletos aparecerán en tu Wallet. En la entrada muestra el código QR.';
+            goTo('listo');
         }
     });
 
@@ -681,9 +749,13 @@ document.addEventListener('DOMContentLoaded', () => {
         (tickets || []).forEach((t) => {
             const li = document.createElement('li');
             const seat = document.createElement('span');
-            seat.textContent = `Asiento ${t.seatId}`;
-            const right = document.createElement('code');
-            right.textContent = t.ticketId ? `Boleto ${t.ticketId}` : `Sin boleto (M4 ${t.httpStatus ?? '—'} ${t.status ?? ''})`;
+            seat.className = 'icon-row';
+            seat.appendChild(icon('ticket'));
+            seat.append(`Asiento ${t.seatId}`);
+            const right = document.createElement('span');
+            right.className = t.ticketId ? 'ticket-ok' : 'ticket-pending';
+            right.textContent = t.ticketId ? 'Boleto listo' : 'En proceso';
+            if (t.ticketId) right.title = `Boleto ${t.ticketId}`;
             li.append(seat, right);
             ticketList.appendChild(li);
         });
@@ -704,22 +776,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (s && t.ticketId) { seatStatus.set(s, 'SOLD'); paintSeat(s); }
             });
             const issued = tickets.filter((t) => t.ticketId).length;
-            const link = document.createElement('a');
-            link.href = data.walletUrl || config.walletUrl;
-            link.textContent = 'Abrir mi Wallet';
-            link.style.color = '#60a5fa';
+            if (data.walletUrl) document.getElementById('wallet-link').href = data.walletUrl;
+            document.getElementById('timer-box').classList.add('hidden');
             if (tickets.length && issued === tickets.length) {
-                showMessage(`Pago aprobado. Módulo 4 emitió ${issued} boleto${issued > 1 ? 's' : ''}. `, 'success');
-            } else if (tickets.length) {
-                showMessage(`Pago aprobado, pero Módulo 4 emitió ${issued} de ${tickets.length} boletos. `, 'error');
+                document.getElementById('done-title').textContent =
+                    issued > 1 ? `Tus ${issued} boletos están listos` : 'Tu boleto está listo';
             } else {
-                showMessage(`Pago aprobado. Respuesta del Módulo 4: ${data.m4 ? `${data.m4.httpStatus} ${data.m4.status}` : 'sin envío'}. `, data.m4 && data.m4.ticketId ? 'success' : 'error');
+                document.getElementById('done-title').textContent = 'Pago aprobado';
+                document.getElementById('done-hint').textContent =
+                    'Algunos boletos todavía se están generando. Aparecerán en tu Wallet en unos minutos.';
             }
-            statusBox.appendChild(link);
             renderTickets(tickets);
+            goTo('listo');
         } catch (err) {
             if (err.paymentStatus === 'EXPIRED') {
-                resetReservation('Bloqueo vencido');
+                resetReservation('Se liberaron por tiempo');
             } else {
                 simForm.querySelectorAll('button').forEach((b) => { b.disabled = false; });
             }
@@ -730,10 +801,10 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const data = await confirmSimulated('failed');
             if (data.released) {
-                resetReservation('Liberado por pago rechazado');
-                showMessage('Pago rechazado (simulado). Tus asientos fueron liberados; puedes elegir de nuevo.', 'error');
+                resetReservation('Aún no apartas asientos');
+                showMessage('El pago fue rechazado y tus asientos se liberaron. Puedes elegirlos de nuevo.', 'error');
             } else {
-                showMessage('Pago rechazado (simulado). El asiento sigue apartado hasta que venza el reloj.', 'error');
+                showMessage('El pago fue rechazado. Tus asientos siguen apartados mientras corre el tiempo; intenta otra vez.', 'error');
             }
         } catch (err) {
             showMessage(err.message, 'error');
@@ -744,32 +815,61 @@ document.addEventListener('DOMContentLoaded', () => {
     btnInit.disabled = true;
     const loginForm = document.getElementById('login-form');
     if (!config.mockM1 && loginForm) {
-        const signIn = async () => {
-            const email = document.getElementById('login-email').value.trim();
-            const password = document.getElementById('login-password').value;
+        let registerMode = false;
+        const btnLogin = document.getElementById('btn-login');
+
+        // Un solo formulario con dos modos: entrar o crear cuenta (pide además el nombre).
+        const setMode = (register) => {
+            registerMode = register;
+            document.getElementById('account-title').textContent = register ? 'Crea tu cuenta' : 'Inicia sesión';
+            document.getElementById('name-group').classList.toggle('hidden', !register);
+            document.getElementById('password-hint').classList.toggle('hidden', !register);
+            document.getElementById('login-name').required = register;
+            document.getElementById('login-password').autocomplete = register ? 'new-password' : 'current-password';
+            btnLogin.textContent = register ? 'Crear cuenta y continuar' : 'Iniciar sesión y continuar';
+            document.getElementById('switch-text').textContent = register ? '¿Ya tienes cuenta?' : '¿Primera vez aquí?';
+            document.getElementById('link-register').textContent = register ? 'Inicia sesión' : 'Crea tu cuenta';
+            showMessage('');
+        };
+
+        const signIn = async (email, password) => {
             const tokens = await m1Request('/auth/login', { email, password });
             accessToken = tokens.access_token;
-            loginForm.classList.add('hidden');
-            metadataForm.classList.remove('hidden');
+            // No pedir dos veces lo mismo: el correo (y el nombre, si se registró) pasan al formulario de pago.
+            const buyerEmail = document.getElementById('buyer-email');
+            if (!buyerEmail.value) buyerEmail.value = email;
+            const nombre = document.getElementById('login-name').value.trim();
+            const buyerName = document.getElementById('buyer-name');
+            if (nombre && !buyerName.value) buyerName.value = nombre;
             updateSelectionUi();
-            showMessage(selected.size
-                ? `Sesión iniciada como ${email}. Pulsa «Apartar» para bloquear tus asientos.`
-                : `Sesión iniciada como ${email}. Elige de 1 a ${maxSeats} asientos en el mapa.`, 'info');
+            if (selected.size) {
+                await reserveSelected();
+            } else {
+                goTo('asientos');
+                showMessage('Listo, ya iniciaste sesión. Elige tus asientos.', 'info');
+            }
         };
+
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            try { await signIn(); } catch (err) { showMessage(err.message, 'error'); }
-        });
-        document.getElementById('link-register').addEventListener('click', async (e) => {
-            e.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            btnLogin.disabled = true;
             try {
-                const email = document.getElementById('login-email').value.trim();
-                const password = document.getElementById('login-password').value;
-                await m1Request('/auth/register', { email, password, nombre: email.split('@')[0] });
-                await signIn();
+                if (registerMode) {
+                    const nombre = document.getElementById('login-name').value.trim() || email.split('@')[0];
+                    await m1Request('/auth/register', { email, password, nombre });
+                }
+                await signIn(email, password);
             } catch (err) {
                 showMessage(err.message, 'error');
+            } finally {
+                btnLogin.disabled = false;
             }
+        });
+        document.getElementById('link-register').addEventListener('click', (e) => {
+            e.preventDefault();
+            setMode(!registerMode);
         });
     }
 

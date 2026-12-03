@@ -16,10 +16,10 @@ class M2BookingService
     public function __construct(private readonly M2CatalogClient $m2) {}
 
     /** Asientos para el checkout: simulados (m3_mock_asientos) o del evento a la venta en el Módulo 2. */
-    public function listSeats(): array
+    public function listSeats(?string $eventId = null): array
     {
         if (!config('modulo3.mock_m2')) {
-            return $this->m2->listSeats();
+            return $this->m2->listSeats($eventId);
         }
         return MockAsiento::orderBy('seat_id')->get()->all();
     }
@@ -31,13 +31,37 @@ class M2BookingService
     }
 
     /** Evento cuyo mapa en vivo (WebSocket de M2) muestra el checkout; null con M2 simulado. */
-    public function liveEventId(): ?string
+    /** Nombre y recinto del evento a la venta, para mostrarlos antes de apartar. */
+    public function eventSummary(?string $eventId = null): array
+    {
+        if (config('modulo3.mock_m2')) {
+            return ['name' => 'Noche de concierto', 'venue' => 'Auditorio Central', 'when' => '1 de enero de 2030, 19:00'];
+        }
+        try {
+            $e = $this->m2->eventoActivo($eventId);
+        } catch (\Throwable $ex) {
+            report($ex);
+            $e = null;
+        }
+        $when = null;
+        if (!empty($e['fecha']) && !empty($e['hora_inicio'])) {
+            try {
+                $when = \Carbon\Carbon::parse("{$e['fecha']} {$e['hora_inicio']}")
+                    ->locale('es')->translatedFormat('j \d\e F \d\e Y, H:i');
+            } catch (\Throwable $ex) {
+                $when = null;
+            }
+        }
+        return ['name' => $e['nombre'] ?? 'Evento', 'venue' => config('modulo3.m2.recinto'), 'when' => $when];
+    }
+
+    public function liveEventId(?string $eventId = null): ?string
     {
         if (config('modulo3.mock_m2')) {
             return null;
         }
         try {
-            return $this->m2->eventoActivo()['id'] ?? null;
+            return $this->m2->eventoActivo($eventId)['id'] ?? null;
         } catch (\Throwable $e) {
             report($e);
             return null;
@@ -49,7 +73,7 @@ class M2BookingService
      *
      * @param string[] $seatIds
      */
-    public function lockSeats(array $seatIds, string $buyerId, ?string $authHeader = null): array
+    public function lockSeats(array $seatIds, string $buyerId, ?string $authHeader = null, ?string $eventId = null): array
     {
         $seatIds = array_values(array_unique($seatIds));
         $max = $this->maxSeatsPerOrder();
@@ -59,7 +83,7 @@ class M2BookingService
                 : "Elige de 1 a {$max} asientos.", 400);
         }
         if (!config('modulo3.mock_m2')) {
-            return $this->m2->lockSeats($seatIds, $buyerId, $authHeader);
+            return $this->m2->lockSeats($seatIds, $buyerId, $authHeader, $eventId);
         }
         return $this->lockSeatAtomically($seatIds[0], $buyerId, $authHeader);
     }

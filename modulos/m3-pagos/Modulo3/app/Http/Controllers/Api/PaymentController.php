@@ -224,7 +224,7 @@ class PaymentController extends Controller
 
             if ($orden->status !== 'PAID') {
                 if ($orden->status !== 'PENDING') {
-                    return response()->json(['status' => 'error', 'message' => "La orden está {$orden->status}; aparta los asientos de nuevo."], 409);
+                    return response()->json(['status' => 'error', 'message' => 'Esta orden ya no se puede pagar. Aparta tus asientos de nuevo.'], 409);
                 }
                 if (OrdenPago::where('reservation_id', $orden->reservation_id)->where('status', 'PAID')->exists()) {
                     return response()->json(['status' => 'error', 'message' => 'Esta reserva ya fue pagada en otra orden.'], 409);
@@ -269,6 +269,7 @@ class PaymentController extends Controller
     {
         // seatIds: de 1 a 6 asientos en un solo bloqueo de M2. seatId: forma original de un asiento.
         $request->validate([
+            'eventId' => ['nullable', 'uuid'],
             'seatIds' => ['required_without:seatId', 'array', 'min:1', 'max:' . M2CatalogClient::MAX_SEATS],
             'seatIds.*' => ['required', 'string', 'max:64', 'distinct'],
             'seatId' => ['required_without:seatIds', 'string', 'max:64'],
@@ -286,7 +287,12 @@ class PaymentController extends Controller
                 ? array_map('strval', $request->input('seatIds'))
                 : [$request->string('seatId')->toString()];
 
-            $reservation = $this->m2Booking->lockSeats($seatIds, $buyerId, $request->header('Authorization'));
+            $reservation = $this->m2Booking->lockSeats(
+                $seatIds,
+                $buyerId,
+                $request->header('Authorization'),
+                $request->input('eventId')
+            );
 
             // Al navegador solo va lo público: nunca el lock_token de M2 (se queda en la caché de M3).
             return response()->json([
@@ -358,7 +364,7 @@ class PaymentController extends Controller
     {
         $cleanBin = preg_replace('/\D/', '', $bin);
         if (strlen($cleanBin) < 6) {
-            return response()->json(['status' => 'error', 'message' => 'Se requieren al menos 6 digitos del BIN.'], 422);
+            return response()->json(['status' => 'error', 'message' => 'Escribe al menos los primeros 6 dígitos de la tarjeta.'], 422);
         }
 
         $bin6 = substr($cleanBin, 0, 6);
@@ -422,7 +428,7 @@ class PaymentController extends Controller
 
         return response()->json([
             'status' => 'error',
-            'message' => 'BIN no encontrado en los catalogos bancarios publicos.',
+            'message' => 'No encontramos al banco emisor de esta tarjeta.',
         ], 404);
     }
 }

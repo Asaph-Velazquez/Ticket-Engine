@@ -30,9 +30,9 @@ class M2CatalogClient
     private const CURRENCY = 'MXN';
     public const MAX_SEATS = 6;
 
-    public function listSeats(): array
+    public function listSeats(?string $eventId = null): array
     {
-        $evento = $this->eventoActivo();
+        $evento = $this->eventoActivo($eventId);
         if (!$evento) {
             return [];
         }
@@ -48,8 +48,16 @@ class M2CatalogClient
             ])->values()->all();
     }
 
-    public function eventoActivo(): ?array
+    public function eventoActivo(?string $eventId = null): ?array
     {
+        if ($eventId !== null) {
+            $response = $this->http()->get('/api/eventos/' . rawurlencode($eventId));
+            if ($response->status() === 404) {
+                return null;
+            }
+            $event = $response->throw()->json('evento');
+            return ($event['estado'] ?? null) === 'PUBLICADO' ? $event : null;
+        }
         return Cache::remember('m2:evento_activo', 60, function () {
             $eventos = $this->http()->get('/api/eventos')->throw()->json() ?? [];
             $id = config('modulo3.m2.evento_id');
@@ -67,7 +75,7 @@ class M2CatalogClient
      *
      * @param string[] $asientoIds ids de asiento de M2
      */
-    public function lockSeats(array $asientoIds, string $buyerId, ?string $authHeader): array
+    public function lockSeats(array $asientoIds, string $buyerId, ?string $authHeader, ?string $eventId = null): array
     {
         if (!$authHeader || !str_starts_with($authHeader, 'Bearer ')) {
             throw new Exception('Inicia sesión para apartar asientos.', 400);
@@ -76,9 +84,9 @@ class M2CatalogClient
         if (count($asientoIds) < 1 || count($asientoIds) > self::MAX_SEATS) {
             throw new Exception('Elige de 1 a ' . self::MAX_SEATS . ' asientos.', 400);
         }
-        $evento = $this->eventoActivo();
+        $evento = $this->eventoActivo($eventId);
         if (!$evento) {
-            throw new Exception('No hay eventos a la venta en el Módulo 2.', 404);
+            throw new Exception('Por ahora no hay eventos a la venta.', 404);
         }
 
         // El bloqueo se pide con el JWT del comprador: M2 liga el lock_token a su sub (no a un dato del cliente).
@@ -87,7 +95,18 @@ class M2CatalogClient
         if ($res->failed()) {
             $code = in_array($res->status(), [404, 409, 429], true) ? $res->status() : 400;
             $detail = $res->json('detail');
-            throw new Exception('Módulo 2: ' . (is_string($detail) ? $detail : "HTTP {$res->status()}"), $code);
+            // Mensajes para el comprador; el detalle técnico de M2 queda en el log.
+            Log::info('[M3 -> M2] bloqueo rechazado', ['status' => $res->status(), 'detail' => $detail]);
+            $mensaje = match ($res->status()) {
+                409 => is_string($detail) && str_starts_with($detail, 'Asientos no disponibles')
+                    ? str_replace('Asientos no disponibles', 'Alguien más acaba de apartar', $detail) . '. Elige otros asientos.'
+                    : (is_string($detail) ? $detail : 'Esos asientos ya no están disponibles. Elige otros.'),
+                429 => 'Hiciste muchos intentos seguidos. Espera un minuto y vuelve a intentarlo.',
+                401, 403 => 'Tu sesión expiró. Vuelve a iniciar sesión.',
+                404 => 'Ese evento o asiento ya no está a la venta.',
+                default => 'No pudimos apartar tus asientos. Intenta de nuevo.',
+            };
+            throw new Exception($mensaje, $code);
         }
 
         $token = $res->json('lock_token');
@@ -138,7 +157,8 @@ class M2CatalogClient
 
         $v = $this->internal()->post('/internal/lock-tokens/verify', ['lock_token' => $lock['lock_token']])->throw()->json();
         if (!($v['valid'] ?? false)) {
-            throw new Exception('Módulo 2: ' . ($v['motivo'] ?? 'el bloqueo ya no está vigente'));
+            Log::info('[M3 -> M2] lock_token no válido', ['motivo' => $v['motivo'] ?? null]);
+            throw new Exception('Se terminó el tiempo para pagar y tus asientos se liberaron. Elígelos de nuevo.');
         }
         if (($v['payload']['usuario_id'] ?? null) !== $buyerId || ($v['payload']['jti'] ?? null) !== $reservationId) {
             throw new Exception('Esta reserva pertenece a otro comprador.');
