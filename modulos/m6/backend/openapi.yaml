@@ -78,7 +78,7 @@ paths:
                   scannerId: IPHONE-IOS-A1B2
       responses:
         '200':
-          description: Resultado determinista en sub-segundo (`VALID`, `REPLAY`, `FAKE` o `ALREADY_USED`).
+          description: Resultado determinista en sub-segundo (`VALID`, `REPLAY`, `FAKE`, `ALREADY_USED`, `WRONG_EVENT` o `EVENT_UNAVAILABLE`).
           content:
             application/json:
               schema:
@@ -669,13 +669,23 @@ components:
       properties:
         status:
           type: string
-          enum: [VALID, REPLAY, FAKE, ALREADY_USED]
+          enum: [VALID, REPLAY, FAKE, ALREADY_USED, WRONG_EVENT, EVENT_UNAVAILABLE]
+          description: WRONG_EVENT rechaza un boleto auténtico de otro evento sin consumirlo. EVENT_UNAVAILABLE bloquea el acceso si falta un evento publicado de M2 para esta puerta.
         title:
           type: string
         message:
           type: string
         latencyMs:
           type: number
+        expectedEvent:
+          type: object
+          nullable: true
+          description: Evento autorizado por el servidor para la puerta, incluido al rechazar por evento.
+          properties:
+            id:
+              type: string
+            name:
+              type: string
         cryptoChecks:
           type: object
           properties:
@@ -684,6 +694,8 @@ components:
             hmacVerified:
               type: boolean
             totpWindowValid:
+              type: boolean
+            eventMatched:
               type: boolean
             curve:
               type: string
@@ -733,7 +745,7 @@ components:
           type: string
         validationResult:
           type: string
-          enum: [VALID, REPLAY, FAKE, ALREADY_USED]
+          enum: [VALID, REPLAY, FAKE, ALREADY_USED, WRONG_EVENT, EVENT_UNAVAILABLE]
         reason:
           type: string
         ecdsaValid:

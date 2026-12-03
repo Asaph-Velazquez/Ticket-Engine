@@ -5,6 +5,7 @@ const {
   TOTP_WINDOW_SECONDS,
   TOTP_TOLERANCE_STEPS,
   verifyTicketSignature,
+  extractSignableTicketFields,
   getTotpStep,
   computeDynamicQrHmac,
   verifyDynamicQrHmac,
@@ -181,9 +182,12 @@ async function validateAccessQr({ qrData, gateId = 'PUERTA-NORTE-01', scannerId 
   const startHr = process.hrtime.bigint();
   const pkiInfo = db.getPkiInfo();
   const event = db.getEvent();
+  const context = db.getAccessEventContext();
 
   const rawKey = typeof qrData === 'string' ? qrData : JSON.stringify(qrData);
-  const burstCacheKey = `${gateId}::${scannerId}::${rawKey}`;
+  // Una lectura válida de un evento anterior nunca autoriza el acceso tras cambiar la programación.
+  const eventCacheKey = context.required ? `M2:${context.event?.id}:${context.event?.status}` : 'DEMO';
+  const burstCacheKey = `${eventCacheKey}::${gateId}::${scannerId}::${rawKey}`;
   if (!String(scannerId).includes('TEST-RUNNER')) {
     const cachedBurst = recentCameraBurstCache.get(burstCacheKey);
     if (cachedBurst && Date.now() - cachedBurst.timestamp < 1500) {
@@ -450,7 +454,44 @@ async function validateAccessQr({ qrData, gateId = 'PUERTA-NORTE-01', scannerId 
     };
   }
 
-  // PASO 4: Transición Atómica ISSUED -> USED (Anti-Passback y protección contra escaneos simultáneos)
+  // PASO 4: El evento autorizado por el servidor debe coincidir con el evento firmado del boleto.
+  // Se consulta de nuevo aquí por si M2 cambió mientras se procesaba la lectura.
+  const gateContext = db.getAccessEventContext();
+  if (gateContext.required) {
+    const expected = gateContext.event;
+    const available = Boolean(expected?.id && expected.status === 'PUBLICADO');
+    // El JWS de M4 firma todos sus claims. El formato legacy solo firma los campos canónicos;
+    // un eventId añadido a un QR de Wallet legacy NO demuestra pertenencia a un evento.
+    const isJws = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(String(signatureToVerify));
+    const signedEventId = (isJws ? payloadToVerify : extractSignableTicketFields(payloadToVerify)).eventId;
+    const matches = available && typeof signedEventId === 'string' &&
+      signedEventId === expected.id && storedTicket.eventId === expected.id;
+    if (!matches) {
+      const status = available ? 'WRONG_EVENT' : 'EVENT_UNAVAILABLE';
+      const message = available
+        ? `Este boleto es para otro evento. Esta puerta valida entradas para «${expected.name}».`
+        : 'No hay un evento publicado configurado para esta puerta. Solicita ayuda a administración antes de permitir el acceso.';
+      const latencyMs = Number(process.hrtime.bigint() - startHr) / 1e6;
+      const auditBlock = await db.appendAuditBlock({
+        gateId, scannerId, ticketId: storedTicket.ticketId, eventId: storedTicket.eventId,
+        section: storedTicket.section, seatLabel: `${storedTicket.row}-${storedTicket.seat}`,
+        validationResult: status,
+        reason: available ? `${message} Evento autorizado: ${expected.id}.` : message,
+        ecdsaValid: true, hmacValid: true, totpStep: scannedTotpStep, latencyMs,
+      });
+      return {
+        status, title: available ? 'ESTE BOLETO ES PARA OTRO EVENTO' : 'EVENTO DE LA PUERTA NO DISPONIBLE',
+        message, latencyMs: Number(latencyMs.toFixed(2)),
+        cryptoChecks: { ecdsaVerified: true, hmacVerified: true, totpWindowValid: true, eventMatched: false, curve: 'P-256 (secp256r1)' },
+        expectedEvent: expected ? { id: expected.id, name: expected.name } : null,
+        ticket: { ticketId: storedTicket.ticketId, eventId: signedEventId || null, eventName: storedTicket.eventName || null,
+          buyerName: storedTicket.buyerName, section: storedTicket.section, row: storedTicket.row, seat: storedTicket.seat },
+        auditBlock,
+      };
+    }
+  }
+
+  // PASO 5: Transición Atómica ISSUED -> USED (Anti-Passback y protección contra escaneos simultáneos)
   const previousUsedGate = storedTicket.usedGate;
   const previousUsedAt = storedTicket.usedAt;
   const atomicUpdate = await db.markTicketUsedAtomic(
@@ -533,6 +574,7 @@ async function validateAccessQr({ qrData, gateId = 'PUERTA-NORTE-01', scannerId 
       ecdsaVerified: true,
       hmacVerified: true,
       totpWindowValid: true,
+      ...(gateContext.required ? { eventMatched: true } : {}),
       curve: 'P-256 (secp256r1)',
     },
     ticket: {
@@ -568,6 +610,7 @@ async function validateAccessQr({ qrData, gateId = 'PUERTA-NORTE-01', scannerId 
  */
 function getAuditoriumStatsAndAuditSummary() {
   const fullEvent = db.getEvent();
+  const accessContext = db.getAccessEventContext();
   const isM2 = fullEvent.source === 'M2';
   // El mapa asiento -> zona solo lo usa db.js; no se envía al panel en cada actualización.
   const { seatToSection, ...event } = fullEvent;
@@ -627,6 +670,8 @@ function getAuditoriumStatsAndAuditSummary() {
     validEntries: rawLedger.filter((b) => b.validationResult === 'VALID').length,
     replayBlocked: rawLedger.filter((b) => b.validationResult === 'REPLAY').length,
     fakeRejected: rawLedger.filter((b) => b.validationResult === 'FAKE').length,
+    wrongEventBlocked: rawLedger.filter((b) => b.validationResult === 'WRONG_EVENT').length,
+    eventUnavailableBlocked: rawLedger.filter((b) => b.validationResult === 'EVENT_UNAVAILABLE').length,
     alreadyUsedBlocked: rawLedger.filter((b) => b.validationResult === 'ALREADY_USED').length,
     avgLatencyMs:
       rawLedger.length > 0
@@ -640,6 +685,11 @@ function getAuditoriumStatsAndAuditSummary() {
 
   return {
     event,
+    accessControl: {
+      eventRequired: accessContext.required,
+      ready: !accessContext.required || Boolean(accessContext.event?.id && accessContext.event.status === 'PUBLICADO'),
+      event: accessContext.event ? { id: accessContext.event.id, name: accessContext.event.name } : null,
+    },
     occupancy: {
       source: isM2 ? 'M2' : 'DEMO',
       totalCapacity,

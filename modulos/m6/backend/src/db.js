@@ -594,6 +594,11 @@ class DatabaseManager {
     return e;
   }
 
+  // La puerta y el aforo comparten el evento de M2; sin sincronizar no se admite el evento demo.
+  getAccessEventContext() {
+    return { required: this.m2Enabled, event: this.getLiveEvent() };
+  }
+
   setM2Integration(enabled, { fixedEventId = null } = {}) {
     this.m2Enabled = Boolean(enabled);
     this.m2FixedEventId = fixedEventId || null;

@@ -4,6 +4,39 @@ Implementación del **Módulo 6** con **Backend en Node.js** y **App Móvil en E
 
 ---
 
+## Control de evento en la puerta (sistema integrado)
+
+Con `M2_BASE_URL` configurada, la validación usa el mismo evento de M2 que el aforo:
+`M2_EVENTO_ID` si está definido, o el próximo evento publicado que selecciona `m2Sync`.
+Todas las puertas de esta instancia comparten ese evento operativo. El teléfono no puede elegir
+otro evento enviando un `eventId` en la petición.
+
+Después de verificar firma, HMAC y ventana del QR, M6 compara el ID firmado del boleto con el ID
+autorizado por el servidor y con el padrón de M4, antes de la transición `ISSUED → USED`.
+
+- `WRONG_EVENT`: **«Este boleto es para otro evento»**. No registra ingreso en M4, no modifica el
+  boleto ni incrementa el aforo. El intento sí se registra en la cadena de auditoría.
+- `EVENT_UNAVAILABLE`: no hay un evento publicado de M2 disponible para la puerta. Se rechaza el
+  acceso; el evento de demostración no sirve de respaldo para autorizar entradas.
+- Un boleto del evento correcto mantiene `VALID` y la protección `ALREADY_USED`.
+
+La caché de ráfagas incluye el evento autorizado para no reutilizar un `VALID` cuando cambia la
+programación. Web y Expo muestran el evento de la puerta y distinguen estos rechazos de un boleto
+falso. El dashboard expone `accessControl` y los contadores `wrongEventBlocked` y
+`eventUnavailableBlocked`. Los nuevos estados están incluidos en `backend/openapi.yaml`.
+Sin integración M2 se conserva el modo de demostración independiente para las pruebas originales.
+
+Pruebas aisladas, dentro de Docker:
+
+```powershell
+docker run --rm -v "${PWD}/modulos/m6/backend:/work:ro" --workdir /work boletera-m6-validator:dev node --test test_event_access.js
+```
+
+La suite de navegador en `docker/e2e/m6-tests/wallet-camera.spec.js` incluye compras de dos eventos,
+lectura de los QR reales de Wallet, rechazo del evento incorrecto sin consumirlo, auditoría y aforo.
+
+---
+
 ## 📦 Contrato Oficial del QR Dinámico y Boleto (Módulos 4 y 5 ➔ Módulo 6)
 
 ### 1. Texto Exacto Codificado en el QR Dinámico (`ticketId.ventana.mac`)

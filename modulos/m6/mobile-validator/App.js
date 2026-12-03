@@ -46,6 +46,18 @@ const GATES = [
 ];
 
 const STATUS_CONFIG = {
+  WRONG_EVENT: {
+    color: '#B45309',
+    lightBg: '#FFFBEB',
+    label: 'ESTE BOLETO ES PARA OTRO EVENTO',
+    sub: 'Acceso rechazado. Verifica el evento indicado en la Wallet.',
+  },
+  EVENT_UNAVAILABLE: {
+    color: '#B45309',
+    lightBg: '#FFFBEB',
+    label: 'EVENTO DE LA PUERTA NO DISPONIBLE',
+    sub: 'Solicita ayuda a administración antes de permitir el acceso.',
+  },
   VALID: {
     color: '#00A859',
     lightBg: '#ECFDF5',
@@ -670,6 +682,14 @@ export default function App() {
             );
           })}
         </ScrollView>
+
+        <Text style={styles.operatorSub}>
+          {dashboard?.accessControl?.eventRequired
+            ? (dashboard.accessControl.ready
+              ? `Evento de esta puerta: ${dashboard.accessControl.event.name}`
+              : 'Sin evento publicado para esta puerta. No se permite el acceso.')
+            : 'Modo demostración: sin evento de cartelera asignado.'}
+        </Text>
 
         {/* Visor de Cámara iPhone */}
         <View style={styles.scannerWrapper}>
