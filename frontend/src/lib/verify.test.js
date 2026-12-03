@@ -99,6 +99,23 @@ describe("Verificación ES256 independiente", () => {
       verifyTicket(token, otherJwk, { subtle, now }),
     ).rejects.toThrow();
   });
+  it("acepta el perfil v2 con orden y reserva externas", async () => {
+    const v2 = {
+      ...claims,
+      schemaVersion: 2,
+      sub: "buyer-7",
+      paymentId: "pay_123",
+      eventId: "evt-1",
+      orderId: "ord-9",
+      reservationId: "rsv-9:2",
+    };
+    await expect(
+      verifyTicket(await sign(v2), jwk, { subtle, now }),
+    ).resolves.toMatchObject({ valid: true });
+    await expect(
+      verifyTicket(await sign({ ...v2, orderId: "../x" }), jwk, { subtle, now }),
+    ).rejects.toThrow();
+  });
   it("rechaza claims vencidos y contextos distintos aun con firma válida", async () => {
     for (const changed of [
       { exp: now },
@@ -107,6 +124,7 @@ describe("Verificación ES256 independiente", () => {
       { iss: "otro" },
       { aud: "otra" },
       { schemaVersion: 2 },
+      { schemaVersion: 3 },
       { status: "CANCELLED" },
       { sub: "1-1-1-1-1" },
       { amountMinor: -1 },

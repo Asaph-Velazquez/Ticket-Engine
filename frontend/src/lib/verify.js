@@ -19,6 +19,9 @@ const expectedClaims = [
   "amountMinor",
   "currency",
 ].sort();
+// Perfil v2 (integración M2/M3): agrega orden y reserva; sub, pago y evento son identificadores externos.
+const expectedClaimsV2 = [...expectedClaims, "orderId", "reservationId"].sort();
+const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const validText = (value) =>
   typeof value === "string" &&
   value.trim().length > 0 &&
@@ -61,26 +64,29 @@ export function inspectToken(token) {
 }
 
 function validateClaims(payload, now, issuer, audience) {
+  const version = payload && !Array.isArray(payload) ? payload.schemaVersion : undefined;
+  const claims = version === 2 ? expectedClaimsV2 : expectedClaims;
   if (
     !payload ||
     Array.isArray(payload) ||
-    JSON.stringify(Object.keys(payload).sort()) !==
-      JSON.stringify(expectedClaims) ||
+    (version !== 1 && version !== 2) ||
+    JSON.stringify(Object.keys(payload).sort()) !== JSON.stringify(claims) ||
     payload.iss !== issuer ||
     payload.aud !== audience ||
-    payload.schemaVersion !== 1 ||
     payload.status !== "ISSUED"
   ) {
     throw new Error(
       "El perfil, emisor, audiencia o estado del boleto no corresponde.",
     );
   }
-  for (const key of ["sub", "jti", "paymentId", "eventId"]) {
-    if (
-      typeof payload[key] !== "string" ||
-      !UUID.test(payload[key]) ||
-      payload[key] === ZERO_UUID
-    ) {
+  const isUuid = (v) => typeof v === "string" && UUID.test(v) && v !== ZERO_UUID;
+  const isExternal = (v) => typeof v === "string" && EXTERNAL_ID.test(v);
+  // v1: todos los identificadores son UUID. v2: jti es UUID y el resto viene de M2/M3.
+  const ids = version === 2
+    ? [["jti", isUuid], ...["sub", "paymentId", "eventId", "orderId", "reservationId"].map((k) => [k, isExternal])]
+    : ["sub", "jti", "paymentId", "eventId"].map((k) => [k, isUuid]);
+  for (const [key, check] of ids) {
+    if (!check(payload[key])) {
       throw new Error("El boleto contiene un identificador inválido.");
     }
   }
