@@ -16,6 +16,13 @@ interrumpida, se muestra **Lectura sin confirmar**; no hay reintentos automátic
 El resultado se desplaza a la vista del operador. Las animaciones respetan movimiento reducido.
 Los tokens solo permanecen en memoria y no hay credenciales precargadas.
 
+El lector sigue automáticamente el tema claro u oscuro del dispositivo, incluida la barra de
+estado. La preferencia se aplica con `useColorScheme` y `expo-system-ui`, sin cerrar la sesión,
+reiniciar la cámara ni borrar formularios o resultados. La vista web de Expo sigue el navegador.
+`app.json` usa `userInterfaceStyle: automatic`; un binario nativo anterior requiere una nueva
+compilación para incorporar esta configuración. Ambos temas se verificaron en Expo web y se
+exportaron para Android/iOS; la comprobación en un teléfono físico sigue pendiente.
+
 ## Elegir cámara
 
 Después de entrar, pulsa **Elegir cámara**. Se solicita permiso antes de consultar los dispositivos;

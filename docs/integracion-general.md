@@ -5,6 +5,33 @@ Rama `integracion-general`. Reúne los seis módulos del sistema en un solo desp
 El [diagrama relacional](diagrama-relacional.md) muestra las tablas activas, las claves foráneas
 reales y las referencias entre módulos mediante APIs.
 
+## Tema automático en web y móvil
+
+Cartelera, administración con M1, boletera, Wallet, consola M4, panel M1 independiente y lector M6
+siguen `prefers-color-scheme`. El tema claro usa fondos cálidos y texto oscuro, con verde profundo
+para texto de acento y lima para marca y botones; el oscuro conserva la identidad anterior.
+Los estilos se aplican desde la carga inicial y reaccionan a cambios del navegador sin recargar
+ni perder formularios, selección, sesión, resultados o cámara. Los QR conservan negro sobre blanco
+y el marco de la cámara conserva su acento lima.
+
+La Wallet almacena los estilos de ambos temas en su service worker **v24**, por lo que el cambio
+también funciona sin red. Sus metadatos admiten las dos preferencias; el manifiesto utiliza un
+fondo claro de arranque, y la página decide el tema al abrirse.
+
+Expo usa `useColorScheme`, un contexto con paletas y estilos estables y `userInterfaceStyle:
+automatic`. Incluye `expo-system-ui` compatible con SDK 58 para la apariencia del sistema y el
+fondo raíz; la barra de estado, campos, modales y resultados cambian con el dispositivo. Los
+binarios nativos anteriores necesitan una nueva compilación para incorporar esta configuración.
+Referencias: [React Native](https://reactnative.dev/docs/usecolorscheme) y
+[configuración Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/config/app/#userinterfacestyle).
+
+Verificación en Docker: **29 recorridos del portal y 33 de M6/Expo aprobados**, 12 pruebas del
+cliente móvil, lint y tipos sin errores y exportación web/Android/iOS. Incluye contraste mínimo
+4.5:1 en textos representativos de ambos temas, preferencia cambiada al vuelo, selección y
+formulario conservados, modal abierto, sesión y cámara continuas, Wallet sin conexión y QR real
+leído desde la Wallet en ambos temas. Prueba física con Expo Go pendiente. Evidencia visual en
+`artifacts/qa/theme-*.png`.
+
 ## Arranque
 
 Solo se requiere Docker Desktop.
