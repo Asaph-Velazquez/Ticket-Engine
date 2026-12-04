@@ -1,2022 +1,292 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  StyleSheet,
-  Text,
-  View,
-  TouchableOpacity,
-  ScrollView,
-  TextInput,
-  Image,
-  ActivityIndicator,
-  Platform,
-  SafeAreaView,
-  StatusBar,
-  Alert,
-  Modal,
-  NativeModules,
-} from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AccessibilityInfo, Animated, AppState, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useCameraPermissions } from 'expo-camera';
+import Constants from 'expo-constants';
+import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { io } from 'socket.io-client';
+import { apiRequest, createScanGuard, normalizeServer, resultDetails, RESULTS } from './src/operator.mjs';
+import { C, s } from './src/theme';
+import DeviceCamera, { discoverCameras, watchCameras } from './src/DeviceCamera';
+import { AUTOMATIC_CAMERA } from './src/cameras.mjs';
 
-// Detecta automáticamente la IP de la PC desde el packager de Expo en el iPhone
-function getDefaultServerUrl() {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    return window.location.origin.includes(':4000')
-      ? window.location.origin
-      : 'http://localhost:4000';
-  }
-  try {
-    const scriptURL = NativeModules?.SourceCode?.scriptURL;
-    if (scriptURL) {
-      const match = scriptURL.match(/^https?:\/\/([^:/]+)/);
-      if (match && match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
-        return `http://${match[1]}:4000`;
-      }
-    }
-  } catch (e) {}
-  return 'http://10.100.86.55:4000';
+const GATES = ['PUERTA-NORTE-01', 'TORNIQUETE-VIP-02', 'ACCESO-SUR-03', 'ACCESO-PALCOS-04'];
+function defaultServer() {
+  if (Platform.OS === 'web') return `${window.location.protocol}//${window.location.hostname}:4000`;
+  const host = Constants.expoConfig?.hostUri?.split(':')[0];
+  return host && !['localhost', '127.0.0.1'].includes(host) ? `http://${host}:4000` : '';
+}
+const when = (value) => value ? new Date(value).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' }) : '';
+/** @param {any} props */
+function Button({ children, onPress, quiet, disabled, accessibilityLabel, ...props }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel || children} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.button, quiet && s.quietButton, disabled && s.disabled, pressed && !disabled && s.pressed]} {...props}><Text style={[s.buttonText, quiet && s.quietText]}>{children}</Text></Pressable>;
+}
+/** @param {any} props */
+function Field({ label, ...props }) {
+  return <View style={s.field}><Text style={s.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholderTextColor="#76836b" style={s.input} {...props} /></View>;
+}
+function Brand() {
+  return <View style={s.brand}><View style={s.mark}><Text style={s.markText}>a↗</Text></View><View><Text style={s.wordmark}>AUDITORIO®</Text><Text style={s.brandSub}>PERSONAL DE ACCESO</Text></View></View>;
+}
+function Reticle({ animated, pulse }) {
+  return <Animated.View pointerEvents="none" style={[s.reticle, animated && { opacity: pulse }]}>{['tl', 'tr', 'bl', 'br'].map((corner) => <View key={corner} style={[s.corner, s[corner]]} />)}<View style={s.reticleDot} /></Animated.View>;
 }
 
-const GATES = [
-  { id: 'PUERTA-NORTE-01', label: 'Puerta Norte' },
-  { id: 'TORNIQUETE-VIP-02', label: 'Acceso VIP' },
-  { id: 'ACCESO-SUR-03', label: 'Puerta Sur' },
-  { id: 'ACCESO-PALCOS-04', label: 'Palcos' },
-];
-
-const STATUS_CONFIG = {
-  WRONG_EVENT: {
-    color: '#B45309',
-    lightBg: '#FFFBEB',
-    label: 'ESTE BOLETO ES PARA OTRO EVENTO',
-    sub: 'Acceso rechazado. Verifica el evento indicado en la Wallet.',
-  },
-  EVENT_UNAVAILABLE: {
-    color: '#B45309',
-    lightBg: '#FFFBEB',
-    label: 'EVENTO DE LA PUERTA NO DISPONIBLE',
-    sub: 'Solicita ayuda a administración antes de permitir el acceso.',
-  },
-  VALID: {
-    color: '#00A859',
-    lightBg: '#ECFDF5',
-    label: 'BOLETO VÁLIDO',
-    sub: 'Firma ECDSA y código dinámico verificados',
-  },
-  ALREADY_USED: {
-    color: '#026CDF',
-    lightBg: '#EFF6FF',
-    label: 'YA INGRESÓ',
-    sub: 'Este boleto ya fue utilizado previamente',
-  },
-  REPLAY: {
-    color: '#EA580C',
-    lightBg: '#FFF7ED',
-    label: 'QR EXPIRADO (REPLAY)',
-    sub: 'La ventana de seguridad de 15s ha caducado',
-  },
-  FAKE: {
-    color: '#E11D48',
-    lightBg: '#FFF1F2',
-    label: 'BOLETO FALSO',
-    sub: 'Firma criptográfica o código HMAC inválido',
-  },
-};
-
-export default function App() {
-  const [activeTab, setActiveTab] = useState('SCANNER'); // 'SCANNER' | 'WALLET' | 'AUDIT'
-  const [serverUrl, setServerUrl] = useState(getDefaultServerUrl);
-  const [tempUrlInput, setTempUrlInput] = useState(getDefaultServerUrl);
-  const [showConfigModal, setShowConfigModal] = useState(false);
-
-  const [connected, setConnected] = useState(false);
-  const [selectedGate, setSelectedGate] = useState(GATES[0].id);
-  const [scannerId] = useState(
-    () =>
-      `IPHONE-${Platform.OS.toUpperCase()}-${Math.random()
-        .toString(36)
-        .slice(2, 6)
-        .toUpperCase()}`
-  );
-  const [scannerJwt, setScannerJwt] = useState(null);
-
-  // Estado de Autenticación Segura del Operador (PBKDF2-SHA512 + PIN 2FA + JWT ES256)
-  const [operatorSession, setOperatorSession] = useState(null);
-  const [loginUser, setLoginUser] = useState('operador@ticketmaster.mx');
-  const [loginPass, setLoginPass] = useState('Ticketmaster#2026');
-  const [loginPin, setLoginPin] = useState('2026');
-  const [showPassword, setShowPassword] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState(null);
-  const [authConflictSession, setAuthConflictSession] = useState(null);
-  // Integración M1: GET /api/auth/config indica si se entra con cuenta de M1 (sin PIN) o en modo demo
-  const [authConfig, setAuthConfig] = useState(null);
-  const viaM1 = authConfig?.identityProvider === 'M1';
-  const pinRequired = authConfig ? Boolean(authConfig.pinRequired) : true;
-  const activeJtiRef = useRef(null);
-
-  // Camera & Scanner state
+function OperatorApp() {
+  const [fontsLoaded, fontError] = useFonts({ Space: require('./assets/fonts/SpaceGrotesk.ttf'), DM: require('./assets/fonts/DMSans.ttf') });
+  const [server, setServer] = useState(defaultServer), [address, setAddress] = useState(defaultServer);
+  const [configOpen, setConfigOpen] = useState(false), [connection, setConnection] = useState('connecting');
+  const [config, setConfig] = useState(null), [dashboard, setDashboard] = useState(null), [session, setSession] = useState(null);
+  const sessionRef = useRef(null);
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pin, setPin] = useState('');
+  const [gate, setGate] = useState(GATES[0]);
+  const [authBusy, setAuthBusy] = useState(false), [authError, setAuthError] = useState(''), [conflict, setConflict] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
-  const [scanLocked, setScanLocked] = useState(false);
-  const [lastScanResult, setLastScanResult] = useState(null);
+  const [cameraOn, setCameraOn] = useState(false), [cameraReady, setCameraReady] = useState(false), [cameraError, setCameraError] = useState('');
+  const [torch, setTorch] = useState(false), [canTorch, setCanTorch] = useState(false);
+  const [selectedCamera, setSelectedCamera] = useState(/** @type {any} */ (AUTOMATIC_CAMERA));
+  const [cameras, setCameras] = useState(/** @type {any[]} */ ([]));
+  const [cameraPickerOpen, setCameraPickerOpen] = useState(false), [cameraListing, setCameraListing] = useState(false);
+  const [phase, setPhase] = useState('idle'), [result, setResult] = useState(null);
+  const [expanded, setExpanded] = useState(false), [reduceMotion, setReduceMotion] = useState(false);
+  const guard = useRef(createScanGuard());
+  const scroll = useRef(null), scannerY = useRef(0);
+  const scanState = useRef({ operational: false, cameraOn: false, cameraReady: false, phase: 'idle' });
+  const generation = useRef(0), validation = useRef(null), nextTimer = useRef(null);
+  const pulse = useRef(new Animated.Value(1)).current;
+  const [scannerId] = useState(() => `EXPO-${Platform.OS.toUpperCase()}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`);
+  const access = dashboard?.accessControl, eventReady = !!dashboard && access?.ready !== false;
+  const connected = connection === 'online', operational = !!session && connected && eventReady;
+  const presentation = result ? resultDetails(result) : null;
+  // Expo Camera puede conservar el callback de montaje: consulta siempre el estado vigente del lector.
+  useEffect(() => { scanState.current = { operational: operational && !cameraPickerOpen, cameraOn, cameraReady, phase }; }, [operational, cameraOn, cameraReady, phase, cameraPickerOpen]);
+  useEffect(() => {
+    if (!session || !permission?.granted) return;
+    let alive = true;
+    const update = () => { void discoverCameras().then((devices) => { if (alive) setCameras(devices); }).catch(() => {}); };
+    update(); const stop = watchCameras(update);
+    return () => { alive = false; stop(); };
+  }, [session, permission?.granted]);
 
-  // Ref sincrónico para evitar dobles lecturas de cámara en iOS y no desmontar el callback nativo
-  const scanLockedRef = useRef(false);
-  const lastScannedDataRef = useRef({ data: null, time: 0 });
+  function endCamera() {
+    generation.current++; validation.current?.abort(); validation.current = null;
+    clearTimeout(nextTimer.current); setCameraOn(false); setCameraReady(false); setTorch(false); guard.current.reset();
+    if (phase === 'checking') { guard.current.complete(); setResult({ status: 'UNCONFIRMED' }); setPhase('result'); }
+    else if (phase === 'cooldown') setPhase('result');
+  }
+  const clearSession = useCallback((message = '') => {
+    generation.current++; validation.current?.abort(); validation.current = null;
+    clearTimeout(nextTimer.current); guard.current.reset(); sessionRef.current = null;
+    setSession(null); setCameraOn(false); setCameraReady(false); setTorch(false); setCameraPickerOpen(false);
+    setDashboard(null); setExpanded(false); setResult(null); setPhase('idle'); setPassword(''); setPin(''); setAuthError(message);
+  }, []);
 
-  // Audit & Occupancy state
-  const [dashboard, setDashboard] = useState(null);
-  const [verifyingChain, setVerifyingChain] = useState(false);
-
-  // SafeTix Wallet state
-  const [tickets, setTickets] = useState([]);
-  const [selectedTicketId, setSelectedTicketId] = useState(null);
-  const [qrMode, setQrMode] = useState('VALID');
-  const [qrBundle, setQrBundle] = useState(null);
-  const [totpCountdown, setTotpCountdown] = useState(15);
-
-  const socketRef = useRef(null);
-  const lastStepRef = useRef(null);
-
-  const setLocked = (val) => {
-    scanLockedRef.current = val;
-    setScanLocked(val);
-  };
-
-  // Conexión al servidor y Socket.io en tiempo real
-  const connectToServer = useCallback(
-    async (baseUrl = serverUrl) => {
-      const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
+  const token = session?.security.jwtToken;
+  useEffect(() => {
+    let alive = true;
+    const controller = new AbortController();
+    let socket;
+    async function connect() {
+      if (!server) { setConnection('offline'); return; }
       try {
-        const healthRes = await fetch(`${cleanUrl}/api/health`);
-        await healthRes.json();
-        setConnected(true);
-
-        fetch(`${cleanUrl}/api/auth/config`)
-          .then((r) => r.json())
-          .then((cfg) => {
-            setAuthConfig(cfg);
-            if (cfg?.identityProvider === 'M1') {
-              // Sin credenciales de demostración: el operador usa su cuenta staff/admin de M1
-              setLoginUser((u) => (u === 'operador@ticketmaster.mx' ? '' : u));
-              setLoginPass((p) => (p === 'Ticketmaster#2026' ? '' : p));
-            }
-          })
-          .catch(() => setAuthConfig(null));
-
-        const [ticketsRes, dashRes] = await Promise.all([
-          fetch(`${cleanUrl}/api/tickets`).then((r) => r.json()),
-          fetch(`${cleanUrl}/api/audit/dashboard`).then((r) => r.json()),
-        ]);
-
-        const list = ticketsRes.tickets || [];
-        setTickets(list);
-        if (list.length > 0 && !selectedTicketId) {
-          setSelectedTicketId(list[0].ticketId);
-        }
-        setDashboard(dashRes);
-
-        if (socketRef.current) {
-          socketRef.current.disconnect();
-        }
-        const socket = io(cleanUrl, { transports: ['websocket', 'polling'] });
-        socket.on('connect', () => setConnected(true));
-        socket.on('disconnect', () => setConnected(false));
-        socket.on('stats:updated', (newDash) => {
-          setDashboard(newDash);
-          fetch(`${cleanUrl}/api/tickets`)
-            .then((r) => r.json())
-            .then((d) => setTickets(d.tickets || []))
-            .catch(() => {});
+        const [, auth] = await Promise.all(['/api/health', '/api/auth/config'].map((path) => apiRequest(server, path, { signal: controller.signal })));
+        if (!alive) return;
+        setConfig(auth); setConnection('online');
+        if (!token) return;
+        const dash = await apiRequest(server, '/api/audit/dashboard', { token, signal: controller.signal });
+        if (!alive) return;
+        setDashboard(dash);
+        socket = io(server, { transports: ['websocket', 'polling'], auth: { authorization: `Bearer ${token}` } });
+        socket.on('connect_error', (error) => { if (alive && error.data?.code === 'OPERATOR_SESSION_REQUIRED') clearSession('Tu sesión terminó. Vuelve a iniciar sesión.'); });
+        socket.on('connect', () => { if (alive) setConnection('online'); });
+        socket.on('disconnect', () => { if (alive) { setConnection('offline'); setCameraOn(false); setCameraReady(false); setTorch(false); } });
+        socket.on('stats:updated', (data) => {
+          if (!alive) return;
+          setDashboard(data);
+          if (data.accessControl?.ready === false) { setCameraOn(false); setTorch(false); }
         });
-        socket.on('auth:session_revoked', (evt) => {
-          if (evt?.revokedJti && activeJtiRef.current === evt.revokedJti) {
-            activeJtiRef.current = null;
-            setScannerJwt(null);
-            setOperatorSession(null);
-            setAuthError(
-              evt.reason
-                ? `Tu sesión fue revocada: ${evt.reason}.`
-                : `Tu sesión fue cerrada porque se liberó desde otro dispositivo (${evt.newScannerId}).`
-            );
+        socket.on('auth:session_revoked', (data) => {
+          if (alive && data.revokedJti === sessionRef.current?.security.jti) {
+            clearSession('Tu sesión se cerró. Vuelve a entrar con tu cuenta de personal.');
           }
         });
-        socketRef.current = socket;
-      } catch (err) {
-        setConnected(false);
-      }
-    },
-    [serverUrl, selectedGate, scannerId, selectedTicketId]
-  );
-
+      } catch (error) { if (alive) { if (error.status === 401) clearSession('Tu sesión terminó. Vuelve a iniciar sesión.'); else setConnection('offline'); } }
+    }
+    void connect();
+    return () => { alive = false; controller.abort(); socket?.disconnect(); };
+  }, [server, token, clearSession]);
   useEffect(() => {
-    connectToServer(serverUrl);
-    return () => {
-      if (socketRef.current) socketRef.current.disconnect();
-    };
-  }, [serverUrl]);
-
-  // Obtener QR dinámico de 15 segundos
-  const fetchDynamicQr = useCallback(async () => {
-    if (!selectedTicketId || !connected) return;
-    try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      const res = await fetch(
-        `${cleanUrl}/api/simulator/qr/${selectedTicketId}?mode=${qrMode}`
-      );
-      const data = await res.json();
-      if (!data.error) {
-        setQrBundle(data);
-        lastStepRef.current = data.totp.currentStep;
-      }
-    } catch (e) {}
-  }, [selectedTicketId, qrMode, serverUrl, connected]);
-
+    if (!session?.security?.expiresAt) return;
+    const timeout = setTimeout(() => clearSession('Tu sesión expiró. Vuelve a iniciar sesión.'), Math.min(Math.max(0, new Date(session.security.expiresAt).getTime() - Date.now()), 2147483647));
+    return () => clearTimeout(timeout);
+  }, [session, clearSession]);
   useEffect(() => {
-    fetchDynamicQr();
-  }, [fetchDynamicQr]);
-
-  // Temporizador TOTP de 15 segundos
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        const pending = !!validation.current;
+        generation.current++; validation.current?.abort(); validation.current = null; clearTimeout(nextTimer.current);
+        setCameraOn(false); setCameraReady(false); setTorch(false); guard.current.reset();
+        if (pending) { guard.current.complete(); setResult({ status: 'UNCONFIRMED' }); setPhase('result'); }
+        else if (scanState.current.phase === 'cooldown') setPhase('result');
+      }
+    });
+    return () => { listener.remove(); validation.current?.abort(); clearTimeout(nextTimer.current); };
+  }, []);
   useEffect(() => {
-    const interval = setInterval(() => {
-      const nowMs = Date.now();
-      const step = Math.floor(nowMs / 15000);
-      const secInto = Math.floor((nowMs / 1000) % 15);
-      setTotpCountdown(15 - secInto);
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (alive) setReduceMotion(value); });
+    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { alive = false; listener.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!cameraOn || phase !== 'scanning' || reduceMotion) return;
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 0.4, duration: 1100, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1, duration: 1100, useNativeDriver: true }),
+    ]));
+    animation.start(); return () => { animation.stop(); pulse.setValue(1); };
+  }, [cameraOn, phase, reduceMotion, pulse]);
 
-      if (lastStepRef.current !== null && step !== lastStepRef.current) {
-        lastStepRef.current = step;
-        fetchDynamicQr();
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [fetchDynamicQr]);
-
-  const triggerHaptic = async (status) => {
-    if (Platform.OS === 'web') return;
+  async function login(forceRelease = false) {
+    if (authBusy) return;
+    if (!email.trim() || !password || !gate.trim() || (config?.pinRequired && !pin)) { setAuthError('Completa tu correo, contraseña y puerta de acceso.'); return; }
+    const version = generation.current;
+    setAuthBusy(true); setAuthError(''); setConflict(false);
     try {
-      if (status === 'VALID') {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } else if (status === 'REPLAY' || status === 'ALREADY_USED') {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      } else {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      }
-    } catch (e) {}
-  };
-
-  // Validación del QR contra el backend
-  const validateQrPayload = useCallback(
-    async (rawQrString) => {
-      try {
-        const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-        const response = await fetch(`${cleanUrl}/api/access/validate`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(scannerJwt ? { Authorization: `Bearer ${scannerJwt}` } : {}),
-          },
-          body: JSON.stringify({
-            qrData: rawQrString,
-            gateId: selectedGate,
-            scannerId,
-          }),
-        });
-        const result = await response.json();
-        if (response.status === 401) {
-          // Sesión expirada, revocada (M1) o ausente: volver a la pantalla de login del operador
-          activeJtiRef.current = null;
-          setScannerJwt(null);
-          setOperatorSession(null);
-          setLocked(false);
-          setAuthError(result.message || 'Inicia sesión como operador para validar boletos.');
-          return;
-        }
-        setLastScanResult(result);
-        await triggerHaptic(result.status);
-      } catch (err) {
-        setLocked(false);
-        Alert.alert(
-          'Sin conexión al servidor',
-          `Verifica que tu iPhone esté en la misma red Wi-Fi (${serverUrl}).`
-        );
-      }
-    },
-    [serverUrl, scannerJwt, selectedGate, scannerId]
-  );
-
-  // Callback estable para CameraView en iOS (evita que la cámara se ponga negra)
-  const handleBarcodeScanned = useCallback(
-    (scanningResult) => {
-      if (scanLockedRef.current) return;
-      const data = scanningResult?.data;
-      if (!data) return;
-
-      const now = Date.now();
-      if (
-        lastScannedDataRef.current.data === data &&
-        now - lastScannedDataRef.current.time < 2000
-      ) {
-        return;
-      }
-
-      scanLockedRef.current = true;
-      lastScannedDataRef.current = { data, time: now };
-      setScanLocked(true);
-      validateQrPayload(data);
-    },
-    [validateQrPayload]
-  );
-
-  const runQuickSimulation = async (mode) => {
-    const targetTicket = selectedTicketId || (tickets[0] && tickets[0].ticketId);
-    if (!targetTicket) return;
+      const data = await apiRequest(server, '/api/auth/login', { body: { username: email.trim(), password, gateId: gate.trim(), scannerId, forceRelease, ...(config?.pinRequired ? { pin } : {}) } });
+      if (version !== generation.current) return;
+      if (!data.security?.jwtToken || !data.operator) throw new Error('El servidor no confirmó la sesión del operador.');
+      sessionRef.current = data; setSession(data); setPassword(''); setPin(''); setResult(null); setPhase('idle'); guard.current.reset();
+    } catch (error) {
+      if (version !== generation.current) return;
+      setAuthError(error.status ? error.message : 'No se pudo conectar. Comprueba que el teléfono y el servidor estén en la misma red.');
+      setConflict(error.status === 409 && error.code === 'ALREADY_LOGGED_IN_OTHER_DEVICE');
+    } finally { setAuthBusy(false); }
+  }
+  async function logout() {
+    const token = sessionRef.current?.security.jwtToken; clearSession();
+    if (token) await apiRequest(server, '/api/auth/logout', { token, body: {} }).catch(() => {});
+  }
+  async function startCamera() {
+    if (!operational) return;
+    const version = generation.current; setCameraError('');
     try {
-      setLocked(true);
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      const simRes = await fetch(
-        `${cleanUrl}/api/simulator/qr/${targetTicket}?mode=${mode}`
-      );
-      const simBundle = await simRes.json();
-      if (simBundle && simBundle.qrRawString) {
-        await validateQrPayload(simBundle.qrRawString);
-      } else {
-        setLocked(false);
-      }
-    } catch (e) {
-      setLocked(false);
-    }
-  };
-
-  const handleResetTicket = async (ticketId) => {
+      const allowed = permission?.granted ? permission : await requestPermission();
+      if (version !== generation.current || !sessionRef.current) return;
+      if (!allowed.granted) { setCameraError('Permite el uso de la cámara para leer los boletos de los clientes.'); return; }
+      guard.current.reset(); setResult(null); setCameraReady(false); setPhase('scanning'); setCameraOn(true);
+      scroll.current?.scrollTo({ y: Math.max(0, scannerY.current - 16), animated: !reduceMotion });
+    } catch { setCameraError('No se pudo abrir la cámara. Revisa los permisos del teléfono.'); }
+  }
+  async function showCameras() {
+    if (!operational || phase === 'checking' || phase === 'cooldown' || cameraListing) return;
+    const version = generation.current; setCameraListing(true); setCameraError('');
     try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      await fetch(`${cleanUrl}/api/tickets/${ticketId}/reset`, { method: 'POST' });
-      lastScannedDataRef.current = { data: null, time: 0 };
-      await fetchDynamicQr();
-      setLastScanResult(null);
-      setLocked(false);
-    } catch (e) {}
-  };
-
-  const handleResetAllTickets = async () => {
+      const allowed = permission?.granted ? permission : await requestPermission();
+      if (version !== generation.current || !sessionRef.current) return;
+      if (!allowed.granted) { setCameraError('Permite el acceso a la cámara para mostrar los dispositivos disponibles.'); return; }
+      if (Platform.OS === 'web' || !cameraOn) setCameras(await discoverCameras());
+      if (version === generation.current && sessionRef.current) setCameraPickerOpen(true);
+    } catch { setCameraError('No se pudieron consultar las cámaras. Revisa los permisos y vuelve a intentar.'); }
+    finally { setCameraListing(false); }
+  }
+  function chooseCamera(camera) {
+    if (phase === 'checking' || phase === 'cooldown') return;
+    if (selectedCamera.id !== camera.id) { setCameraReady(false); setTorch(false); setCanTorch(false); setCameraError(''); setSelectedCamera(camera); }
+    setCameraPickerOpen(false);
+  }
+  async function readBarcode({ data }) {
+    const current = sessionRef.current;
+    const state = scanState.current;
+    if (!data || !state.operational || !state.cameraOn || !state.cameraReady || state.phase !== 'scanning' || !current || !guard.current.begin()) return;
+    const version = generation.current, controller = new AbortController(); validation.current = controller; setPhase('checking');
     try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      await fetch(`${cleanUrl}/api/tickets/reset-all`, { method: 'POST' });
-      lastScannedDataRef.current = { data: null, time: 0 };
-      await fetchDynamicQr();
-      setLastScanResult(null);
-      setLocked(false);
-    } catch (e) {}
-  };
-
-  const handleVerifyHashChain = async () => {
-    setVerifyingChain(true);
+      const response = await apiRequest(server, '/api/access/validate', { token: current.security.jwtToken, signal: controller.signal, body: { qrData: data, gateId: current.operator.gateId, scannerId } });
+      if (version !== generation.current) return;
+      if (!RESULTS[response.status] || response.status === 'UNCONFIRMED') throw new Error('Respuesta sin resultado de validación.');
+      guard.current.complete(); setResult(response); setPhase('result');
+      if (Platform.OS !== 'web') void Haptics.notificationAsync(response.status === 'VALID' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    } catch (error) {
+      if (version !== generation.current) return;
+      if (error.status === 401) { clearSession('Tu sesión terminó. Inicia sesión de nuevo para seguir validando.'); return; }
+      guard.current.complete(); setResult({ status: 'UNCONFIRMED' }); setPhase('result');
+    } finally { if (version === generation.current) validation.current = null; }
+  }
+  function nextTicket() {
+    if (!operational || phase === 'checking' || phase === 'cooldown') return;
+    setPhase('cooldown'); nextTimer.current = setTimeout(() => {
+      guard.current.reset(); setResult(null); setPhase(cameraOn ? 'scanning' : 'idle');
+      scroll.current?.scrollTo({ y: Math.max(0, scannerY.current - 16), animated: !reduceMotion });
+    }, guard.current.nextDelay());
+  }
+  async function reconnect() {
+    setAuthError(''); setConnection('connecting');
     try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      const res = await fetch(`${cleanUrl}/api/audit/verify-chain`);
-      const report = await res.json();
-      Alert.alert(
-        report.intact ? 'Libro Mayor Íntegro' : 'Cadena Alterada',
-        report.intact
-          ? `${report.totalBlocks} bloques SHA-256 verificados sin alteraciones.`
-          : report.reason
-      );
-    } catch (e) {
-      Alert.alert('Error', 'No se pudo verificar la cadena.');
-    } finally {
-      setVerifyingChain(false);
-    }
-  };
-
-  // Inicio de sesión criptográfico para el operador del escáner
-  const handleOperatorLogin = async (forceRelease = false) => {
-    if (!loginUser.trim() || !loginPass || (pinRequired && !loginPin.trim())) {
-      setAuthError(
-        pinRequired
-          ? 'Ingresa tu correo/ID, contraseña y PIN 2FA de 4 dígitos.'
-          : 'Ingresa el correo y la contraseña de tu cuenta de M1.'
-      );
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthConflictSession(null);
+      const auth = await apiRequest(server, '/api/auth/config');
+      const current = sessionRef.current;
+      const dash = current ? await apiRequest(server, '/api/audit/dashboard', { token: current.security.jwtToken }) : null;
+      if (current !== sessionRef.current) return;
+      setConfig(auth); setDashboard(dash); setConnection('online');
+    } catch (error) { if (error.status === 401) clearSession('Tu sesión terminó. Vuelve a iniciar sesión.'); else setConnection('offline'); }
+  }
+  async function saveAddress() {
     try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      const res = await fetch(`${cleanUrl}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: loginUser.trim(),
-          password: loginPass,
-          ...(pinRequired ? { pin: loginPin.trim() } : {}),
-          gateId: selectedGate,
-          scannerId,
-          forceRelease: Boolean(forceRelease),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setAuthError(data.error || 'Error de autenticación');
-        if (res.status === 409 && data.code === 'ALREADY_LOGGED_IN_OTHER_DEVICE') {
-          setAuthConflictSession(data.activeSession || true);
-        }
-        await triggerHaptic('FAKE');
-        return;
-      }
-      activeJtiRef.current = data.security.jti;
-      setScannerJwt(data.security.jwtToken);
-      setOperatorSession(data);
-      setAuthConflictSession(null);
-      setLastScanResult(null);
-      setLocked(false);
-      await triggerHaptic('VALID');
-    } catch (err) {
-      setAuthError(`Sin conexión al servidor (${serverUrl}).`);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
+      const normalized = normalizeServer(address); await logout(); setDashboard(null); setConfig(null);
+      setServer(normalized); setConnection('connecting'); setConfigOpen(false);
+      if (normalized === server) void reconnect();
+    } catch (error) { setAuthError(error.message); }
+  }
 
-  const handleOperatorLogout = async () => {
-    try {
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
-      if (scannerJwt) {
-        await fetch(`${cleanUrl}/api/auth/logout`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${scannerJwt}` },
-        });
-      }
-    } catch (e) {}
-    activeJtiRef.current = null;
-    setScannerJwt(null);
-    setOperatorSession(null);
-    setAuthConflictSession(null);
-    setLastScanResult(null);
-    setLocked(false);
-  };
-
-  // ============================================================================
-  // PANTALLA DE LOGIN SEGURO DEL ESCÁNER (PBKDF2-SHA512 + PIN 2FA + JWT ES256)
-  // ============================================================================
-  const renderScannerLogin = () => {
-    return (
-      <ScrollView
-        style={styles.screenScroll}
-        contentContainerStyle={styles.screenContainer}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.loginCard}>
-          <View style={styles.loginBadgeRow}>
-            <View style={styles.securityChip}>
-              <Text style={styles.securityChipText}>
-                {viaM1 ? 'Cuenta M1 • staff / admin' : 'PBKDF2-SHA512 • 210k iter'}
-              </Text>
-            </View>
-            <View style={styles.securityChip}>
-              <Text style={styles.securityChipText}>JWT ES256 (secp256r1)</Text>
-            </View>
+  if (!fontsLoaded && !fontError) return <SafeAreaView style={s.safe}><ActivityIndicator color={C.lime} accessibilityLabel="Cargando lector" /></SafeAreaView>;
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom']}><StatusBar barStyle="light-content" />
+    <ScrollView ref={scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+      <View style={s.header}><Brand /><Pressable accessibilityRole="button" accessibilityLabel="Configurar conexión" onPress={() => { if (cameraOn) endCamera(); setAddress(server); setConfigOpen(true); }} style={s.connectionPill}><View style={[s.dot, !connected && { backgroundColor: '#ffd18b' }]} /><Text style={s.small}>{connected ? 'En línea' : connection === 'connecting' ? 'Conectando' : 'Sin conexión'}</Text></Pressable></View>
+      <View style={s.hero}><Text style={s.eyebrow}>M6 / CONTROL DE ACCESO</Text><Text style={[s.title, session && { fontSize: 30, lineHeight: 34, letterSpacing: -1 }]}>{session ? 'Control de acceso.' : 'La entrada\nempieza aquí.'}</Text><Text style={s.subtitle}>{session ? 'Lee el QR de la Wallet y espera la confirmación antes de permitir el paso.' : 'Tu punto de acceso al auditorio. Identifícate para comenzar a validar boletos.'}</Text></View>
+      {!connected && <View style={s.warning}><Text style={s.warningText}>{server ? 'No hay conexión con el servidor del auditorio. Comprueba la red para continuar.' : 'Configura la dirección del servidor del auditorio para conectar este lector.'}</Text><Button quiet onPress={server ? reconnect : () => setConfigOpen(true)} disabled={connection === 'connecting'}>{server ? 'Reintentar conexión' : 'Configurar conexión'}</Button></View>}
+      {authError ? <Text accessibilityRole="alert" style={s.error}>{authError}</Text> : null}
+      {!session ? <View style={s.card}>
+        <Text style={s.eyebrow}>01 / ACCESO DEL OPERADOR</Text><Text style={s.cardTitle}>Entra con tu cuenta</Text><Text style={s.copy}>Usa la cuenta de personal que te asignó administración.</Text>
+        {config?.deviceRequired && <Text style={s.error}>Este servidor exige un escáner registrado. Usa un lector enrolado desde el panel web o solicita ayuda a administración.</Text>}
+        <Field label="Correo" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="username" />
+        <Field label="Contraseña" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
+        {config?.pinRequired && <Field label="PIN de demostración" value={pin} onChangeText={setPin} secureTextEntry keyboardType="number-pad" />}
+        <Field label="Puerta de acceso" value={gate} onChangeText={setGate} autoCapitalize="characters" />
+        <View style={s.gates}>{GATES.map((value, i) => <Pressable key={value} accessibilityRole="button" accessibilityLabel={`Elegir ${value}`} onPress={() => setGate(value)} style={[s.gateChip, gate === value && s.gateActive]}><Text style={[s.small, gate === value && s.lime]}>{['Norte', 'VIP', 'Sur', 'Palcos'][i]}</Text></Pressable>)}</View>
+        <Button onPress={() => login()} disabled={!connected || !config || authBusy || config.deviceRequired}>{authBusy ? 'Comprobando acceso…' : 'Iniciar sesión →'}</Button>
+        {conflict && <Button quiet onPress={() => login(true)} disabled={authBusy}>Cerrar mi otra sesión y entrar aquí</Button>}
+        <Text style={s.footnote}>Solo cuentas de personal o administración. La cámara se activa cuando tú lo indiques.</Text>
+      </View> : <>
+        <View style={s.operatorCard}><View style={s.flex}><Text style={s.eyebrow}>TU PUERTA</Text><Text style={s.operatorName}>{session.operator.gateId}</Text><Text style={s.copy}>{session.operator.name || email}</Text></View><Button quiet onPress={logout} disabled={phase === 'checking'}>Salir</Button></View>
+        <View style={[s.eventCard, !eventReady && s.warning]}><Text style={s.eyebrow}>{access?.eventRequired ? 'EVENTO AUTORIZADO' : 'MODO DEMOSTRACIÓN'}</Text><Text style={s.eventName}>{eventReady ? (access?.event?.name || dashboard?.event?.name || 'Preparando evento…') : 'Puerta sin evento disponible'}</Text><Text style={s.copy}>{eventReady ? [when(dashboard?.event?.eventDate), dashboard?.event?.venue].filter(Boolean).join(' · ') : 'Administración debe configurar un evento publicado antes de comenzar.'}</Text></View>
+        <View style={s.scannerCard} onLayout={(event) => { scannerY.current = event.nativeEvent.layout.y; }}>
+          <View style={s.sectionRow}><Text style={s.eyebrow}>02 / LECTOR DE BOLETOS</Text><Text style={s.small}>{phase === 'checking' ? 'Verificando…' : cameraOn ? 'Cámara activa' : 'En espera'}</Text></View>
+          <View style={s.cameraChoice}><Text style={s.small}>Cámara seleccionada: {selectedCamera.label}</Text><Button quiet onPress={showCameras} disabled={!operational || cameraListing || phase === 'checking' || phase === 'cooldown'}>{cameraListing ? 'Buscando cámaras…' : 'Elegir cámara'}</Button></View>
+          <View style={s.viewport}>
+            {cameraOn && operational ? <DeviceCamera key={selectedCamera.id} selected={selectedCamera} torch={torch} scanning={cameraReady && phase === 'scanning' && !cameraPickerOpen} onBarcode={readBarcode}
+              onReady={(info) => { setCameraReady(true); setCanTorch(info.torchAvailable); }} onCameras={setCameras}
+              onError={(message) => { endCamera(); setCameraError(message); }} /> : <View style={s.cameraEmpty}><Text style={s.scanSymbol}>⌗</Text><Text style={s.emptyTitle}>El QR del cliente va aquí</Text><Text style={s.emptyCopy}>Pídele que abra el boleto en su Wallet y aumente el brillo de su pantalla.</Text></View>}
+            <Reticle animated={cameraOn && phase === 'scanning'} pulse={pulse} />
+            {cameraOn && phase === 'checking' && <View style={s.checking}><ActivityIndicator size="large" color={C.lime} /><Text style={s.emptyTitle}>Comprobando boleto…</Text></View>}
+            {cameraOn && !cameraReady && <View style={s.cameraLabel}><Text style={s.small}>Iniciando cámara…</Text></View>}
           </View>
-
-          <Text style={styles.loginTitle}>Acceso de Personal</Text>
-          <Text style={styles.loginSubtitle}>
-            {viaM1
-              ? 'Entra con el correo y la contraseña de tu cuenta de personal (M1) para activar el lector de boletos.'
-              : 'Autentícate con tu credencial de operador y PIN 2FA para activar el lector de boletos.'}
-          </Text>
-          {authConfig?.deviceRequired && (
-            <Text style={styles.authErrorText}>
-              Este validador exige un escáner enrolado en M1; esta app aún no puede enrolarse (usa el panel web).
-            </Text>
-          )}
-
-          {authError && (
-            <View style={styles.authErrorBox}>
-              <Text style={styles.authErrorText}>{authError}</Text>
-              {authConflictSession && (
-                <TouchableOpacity
-                  style={styles.forceReleaseBtn}
-                  onPress={() => handleOperatorLogin(true)}
-                  disabled={authLoading}
-                >
-                  <Text style={styles.forceReleaseBtnText}>
-                    Cerrar sesión remota e ingresar aquí
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-
-          <Text style={styles.fieldLabel}>ID DE OPERADOR O CORREO</Text>
-          <TextInput
-            style={styles.loginInput}
-            value={loginUser}
-            onChangeText={setLoginUser}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            placeholder="operador@ticketmaster.mx"
-            placeholderTextColor="#94A3B8"
-          />
-
-          <View style={styles.rowBetween}>
-            <Text style={styles.fieldLabel}>CONTRASEÑA</Text>
-            <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-              <Text style={styles.togglePassText}>
-                {showPassword ? 'Ocultar' : 'Mostrar'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <TextInput
-            style={styles.loginInput}
-            value={loginPass}
-            onChangeText={setLoginPass}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="••••••••••••"
-            placeholderTextColor="#94A3B8"
-          />
-
-          {pinRequired && (
-            <>
-              <Text style={styles.fieldLabel}>PIN DE SEGURIDAD 2FA (4 DÍGITOS)</Text>
-              <TextInput
-                style={styles.loginInput}
-                value={loginPin}
-                onChangeText={setLoginPin}
-                secureTextEntry={!showPassword}
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholder="2026"
-                placeholderTextColor="#94A3B8"
-              />
-            </>
-          )}
-
-          <Text style={styles.fieldLabel}>PUERTA DE ACCESO ASIGNADA</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingVertical: 6 }}
-          >
-            {GATES.map((g) => {
-              const active = selectedGate === g.id;
-              return (
-                <TouchableOpacity
-                  key={g.id}
-                  style={[styles.gatePill, active && styles.gatePillActive]}
-                  onPress={() => setSelectedGate(g.id)}
-                >
-                  <Text style={[styles.gatePillText, active && styles.gatePillTextActive]}>
-                    {g.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          <TouchableOpacity
-            style={[styles.tmButton, { marginTop: 16 }]}
-            onPress={() => handleOperatorLogin(false)}
-            disabled={authLoading}
-          >
-            {authLoading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.tmButtonText}>Iniciar Sesión en Torniquete</Text>
-            )}
-          </TouchableOpacity>
-
-          {viaM1 ? (
-          <View style={styles.demoCredentialsBox}>
-            <Text style={styles.demoCredTitle}>Cuentas de M1</Text>
-            <Text style={styles.demoCredText}>
-              El administrador de M1 da de alta al personal con rol{' '}
-              <Text style={styles.demoCredBold}>staff</Text> (o admin). Las cuentas de comprador no pueden validar.
-            </Text>
-          </View>
-          ) : (
-          <View style={styles.demoCredentialsBox}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.demoCredTitle}>Credenciales de Operador</Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setLoginUser('operador@ticketmaster.mx');
-                  setLoginPass('Ticketmaster#2026');
-                  setLoginPin('2026');
-                  setAuthError(null);
-                }}
-              >
-                <Text style={styles.resetLink}>Autocompletar</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.demoCredText}>
-              Usuario: <Text style={styles.demoCredBold}>operador@ticketmaster.mx</Text> (o STAFF-01)
-            </Text>
-            <Text style={styles.demoCredText}>
-              Clave: <Text style={styles.demoCredBold}>Ticketmaster#2026</Text> • PIN 2FA:{' '}
-              <Text style={styles.demoCredBold}>2026</Text>
-            </Text>
-          </View>
-          )}
+          {cameraError ? <Text accessibilityRole="alert" style={s.error}>{cameraError}</Text> : null}
+          {presentation && <View accessibilityLiveRegion="polite" onLayout={(event) => scroll.current?.scrollTo({ y: Math.max(0, scannerY.current + event.nativeEvent.layout.y - 22), animated: !reduceMotion })} style={[s.result, { backgroundColor: presentation.background, borderColor: presentation.color }]}><Text style={[s.resultEyebrow, { color: presentation.color }]}>{presentation.symbol} {presentation.label}</Text><Text style={[s.resultTitle, { color: presentation.color }]}>{presentation.title}</Text><Text style={s.resultCopy}>{presentation.message}</Text>{result.ticket && <Text style={s.seat}>{[result.ticket.section, result.ticket.row && result.ticket.seat ? `${result.ticket.row}–${result.ticket.seat}` : ''].filter(Boolean).join(' / ')}</Text>}</View>}
+          {phase === 'result' || phase === 'cooldown' ? <Button onPress={nextTicket} disabled={!operational || phase === 'cooldown'}>{phase === 'cooldown' ? 'Preparando lector…' : 'Escanear siguiente →'}</Button> : !cameraOn ? <Button onPress={startCamera} disabled={!operational}>Activar cámara</Button> : <Text style={s.guidance}>{phase === 'checking' ? 'Espera la respuesta del servidor.' : 'Encuadra un solo QR. La lectura se pausa después de cada boleto.'}</Text>}
+          {permission && !permission.granted && !permission.canAskAgain && <Button quiet onPress={() => Linking.openSettings().catch(() => setCameraError('Abre los ajustes del dispositivo y permite el uso de la cámara.'))}>Abrir ajustes de cámara</Button>}
+          {cameraOn && <View style={s.controls}><Button quiet onPress={() => setTorch((value) => !value)} disabled={!canTorch || phase === 'checking'} accessibilityLabel={torch ? 'Apagar linterna' : 'Encender linterna'}>{torch ? 'Linterna encendida' : 'Linterna'}</Button><Button quiet onPress={endCamera}>Apagar</Button></View>}
+          <Text style={s.footnote}>Solo «Adelante» autoriza el ingreso. Un QR vencido, usado o de otro evento se rechaza.</Text>
         </View>
-      </ScrollView>
-    );
-  };
-
-  // ============================================================================
-  // PANTALLA 1: ESCÁNER DE ACCESO (ESTILO TICKETMASTER MINIMALISTA)
-  // ============================================================================
-  const renderScannerTab = () => {
-    if (!operatorSession) {
-      return renderScannerLogin();
-    }
-
-    const statusCfg = lastScanResult
-      ? STATUS_CONFIG[lastScanResult.status] || STATUS_CONFIG.FAKE
-      : null;
-
-    return (
-      <ScrollView
-        style={styles.screenScroll}
-        contentContainerStyle={styles.screenContainer}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Barra minimalista del Operador Autenticado */}
-        <View style={styles.operatorBar}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.operatorName}>
-              {operatorSession.operator.name} ({operatorSession.operator.operatorId})
-            </Text>
-            <Text style={styles.operatorSub}>
-              Sesión JWT ES256 (secp256r1) • {operatorSession.security.authComputeMs}ms PBKDF2
-            </Text>
-          </View>
-          <TouchableOpacity style={styles.logoutPill} onPress={handleOperatorLogout}>
-            <Text style={styles.logoutPillText}>Salir</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Selector minimalista de Puerta */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.gateRow}
-        >
-          {GATES.map((g) => {
-            const active = selectedGate === g.id;
-            return (
-              <TouchableOpacity
-                key={g.id}
-                style={[styles.gatePill, active && styles.gatePillActive]}
-                onPress={() => setSelectedGate(g.id)}
-              >
-                <Text style={[styles.gatePillText, active && styles.gatePillTextActive]}>
-                  {g.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        <Text style={styles.operatorSub}>
-          {dashboard?.accessControl?.eventRequired
-            ? (dashboard.accessControl.ready
-              ? `Evento de esta puerta: ${dashboard.accessControl.event.name}`
-              : 'Sin evento publicado para esta puerta. No se permite el acceso.')
-            : 'Modo demostración: sin evento de cartelera asignado.'}
-        </Text>
-
-        {/* Visor de Cámara iPhone */}
-        <View style={styles.scannerWrapper}>
-          {!permission ? (
-            <View style={styles.cameraEmpty}>
-              <ActivityIndicator color="#026CDF" />
-            </View>
-          ) : !permission.granted ? (
-            <View style={styles.cameraEmpty}>
-              <Text style={styles.cameraEmptyTitle}>Acceso a Cámara Requerido</Text>
-              <Text style={styles.cameraEmptySub}>
-                Habilita la cámara para escanear boletos SafeTix™ en puerta.
-              </Text>
-              <TouchableOpacity style={styles.tmButton} onPress={requestPermission}>
-                <Text style={styles.tmButtonText}>Permitir Cámara</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.cameraViewport}>
-              <CameraView
-                style={styles.cameraViewFull}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={handleBarcodeScanned}
-              />
-              {/* Esquinas minimalistas de enfoque */}
-              <View style={styles.reticleContainer} pointerEvents="none">
-                <View
-                  style={[
-                    styles.reticleFrame,
-                    statusCfg && scanLocked && { borderColor: statusCfg.color },
-                  ]}
-                />
-              </View>
-
-              <View style={styles.cameraBottomPill} pointerEvents="none">
-                <Text style={styles.cameraBottomText}>
-                  {scanLocked ? 'Lectura completada' : 'Apunta al código QR del boleto'}
-                </Text>
-              </View>
-            </View>
-          )}
-        </View>
-
-        {/* Resultado del Escaneo — Estilo Pase Ticketmaster */}
-        {lastScanResult && statusCfg ? (
-          <View style={styles.tmResultCard}>
-            <View style={[styles.tmResultHeader, { backgroundColor: statusCfg.color }]}>
-              <View>
-                <Text style={styles.tmResultStatus}>{statusCfg.label}</Text>
-                <Text style={styles.tmResultSub}>{statusCfg.sub}</Text>
-              </View>
-              <View style={styles.tmLatencyBadge}>
-                <Text style={styles.tmLatencyText}>{lastScanResult.latencyMs} ms</Text>
-              </View>
-            </View>
-
-            {lastScanResult.ticket && (
-              <View style={styles.tmSeatStrip}>
-                <View style={styles.tmSeatCol}>
-                  <Text style={styles.tmSeatLabel}>SECCIÓN</Text>
-                  <Text style={styles.tmSeatValue}>{lastScanResult.ticket.section || '-'}</Text>
-                </View>
-                <View style={styles.tmSeatDivider} />
-                <View style={styles.tmSeatCol}>
-                  <Text style={styles.tmSeatLabel}>FILA</Text>
-                  <Text style={styles.tmSeatValue}>
-                    {lastScanResult.ticket.row ||
-                      (lastScanResult.ticket.seatLabel
-                        ? lastScanResult.ticket.seatLabel.split('-')[0]
-                        : '-')}
-                  </Text>
-                </View>
-                <View style={styles.tmSeatDivider} />
-                <View style={styles.tmSeatCol}>
-                  <Text style={styles.tmSeatLabel}>ASIENTO</Text>
-                  <Text style={styles.tmSeatValue}>
-                    {lastScanResult.ticket.seat ||
-                      (lastScanResult.ticket.seatLabel
-                        ? lastScanResult.ticket.seatLabel.split('-')[1]
-                        : '-')}
-                  </Text>
-                </View>
-              </View>
-            )}
-
-            <View style={styles.tmResultBody}>
-              {lastScanResult.ticket?.buyerName && (
-                <Text style={styles.tmHolderName}>{lastScanResult.ticket.buyerName}</Text>
-              )}
-              <Text style={styles.tmDetailMessage}>{lastScanResult.message}</Text>
-
-              <View style={styles.tmActionRow}>
-                <TouchableOpacity
-                  style={[styles.tmButton, { flex: 1 }]}
-                  onPress={() => {
-                    lastScannedDataRef.current = { data: null, time: 0 };
-                    setLocked(false);
-                  }}
-                >
-                  <Text style={styles.tmButtonText}>Escanear Siguiente</Text>
-                </TouchableOpacity>
-
-                {lastScanResult.status === 'ALREADY_USED' && lastScanResult.ticket?.ticketId && (
-                  <TouchableOpacity
-                    style={[styles.tmOutlineButton, { marginLeft: 10 }]}
-                    onPress={() => handleResetTicket(lastScanResult.ticket.ticketId)}
-                  >
-                    <Text style={styles.tmOutlineButtonText}>Restaurar</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.idleCard}>
-            <Text style={styles.idleTitle}>Listo para validar</Text>
-            <Text style={styles.idleSub}>
-              Escanea el código QR desde la pantalla de tu computadora o usa las pruebas rápidas.
-            </Text>
-          </View>
-        )}
-
-        {/* Barra minimalista de simulación rápida */}
-        <View style={styles.quickTestSection}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.quickTestTitle}>PRUEBA RÁPIDA DE ESCENARIOS</Text>
-            <TouchableOpacity onPress={handleResetAllTickets}>
-              <Text style={styles.resetLink}>Restaurar boletos</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.quickTestRow}>
-            <TouchableOpacity
-              style={styles.quickPill}
-              onPress={() => runQuickSimulation('VALID')}
-            >
-              <View style={[styles.dot, { backgroundColor: '#00A859' }]} />
-              <Text style={styles.quickPillText}>Válido</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.quickPill}
-              onPress={() => runQuickSimulation('REPLAY')}
-            >
-              <View style={[styles.dot, { backgroundColor: '#EA580C' }]} />
-              <Text style={styles.quickPillText}>Replay</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.quickPill}
-              onPress={() => runQuickSimulation('FAKE_SIGNATURE')}
-            >
-              <View style={[styles.dot, { backgroundColor: '#E11D48' }]} />
-              <Text style={styles.quickPillText}>Falso</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.quickPill}
-              onPress={() => runQuickSimulation('FAKE_HMAC')}
-            >
-              <View style={[styles.dot, { backgroundColor: '#64748B' }]} />
-              <Text style={styles.quickPillText}>Sin Llave</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </ScrollView>
-    );
-  };
-
-  // ============================================================================
-  // PANTALLA 2: BOLETO DIGITAL (ESTILO TICKETMASTER SAFETIX™)
-  // ============================================================================
-  const renderWalletTab = () => {
-    return (
-      <ScrollView
-        style={styles.screenScroll}
-        contentContainerStyle={styles.screenContainer}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Selector horizontal de boleto */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.gateRow}
-        >
-          {tickets.map((t) => {
-            const active = t.ticketId === selectedTicketId;
-            return (
-              <TouchableOpacity
-                key={t.ticketId}
-                style={[styles.gatePill, active && styles.gatePillActive]}
-                onPress={() => setSelectedTicketId(t.ticketId)}
-              >
-                <Text style={[styles.gatePillText, active && styles.gatePillTextActive]}>
-                  {t.section} {t.row}-{t.seat} {t.status === 'USED' ? '• Usado' : ''}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Tarjeta de Boleto Estilo Ticketmaster SafeTix */}
-        {qrBundle && (
-          <View style={styles.tmTicketPass}>
-            {/* Encabezado Azul Ticketmaster */}
-            <View style={styles.tmPassTopBar}>
-              <Text style={styles.tmPassEventType}>BOLETO SAFETIX™ • ECDSA P-256</Text>
-              <Text style={styles.tmPassEventTitle} numberOfLines={1}>
-                Concierto Sinfónico STC 2026
-              </Text>
-              <Text style={styles.tmPassVenue}>Gran Auditorio Nacional</Text>
-            </View>
-
-            {/* Franja de Sección / Fila / Asiento */}
-            <View style={styles.tmPassSeatBar}>
-              <View style={styles.tmSeatCol}>
-                <Text style={styles.tmPassSeatLbl}>SECCIÓN</Text>
-                <Text style={styles.tmPassSeatVal}>{qrBundle.ticket.section}</Text>
-              </View>
-              <View style={styles.tmSeatCol}>
-                <Text style={styles.tmPassSeatLbl}>FILA</Text>
-                <Text style={styles.tmPassSeatVal}>{qrBundle.ticket.row}</Text>
-              </View>
-              <View style={styles.tmSeatCol}>
-                <Text style={styles.tmPassSeatLbl}>ASIENTO</Text>
-                <Text style={styles.tmPassSeatVal}>{qrBundle.ticket.seat}</Text>
-              </View>
-            </View>
-
-            {/* Cuerpo Blanco con QR Rotativo */}
-            <View style={styles.tmPassQrSection}>
-              <Image
-                source={{ uri: qrBundle.qrDataUrl }}
-                style={styles.tmQrImage}
-                resizeMode="contain"
-              />
-
-              {/* Barra animada de 15 segundos estilo SafeTix */}
-              <View style={styles.safetixBarWrap}>
-                <View style={styles.safetixTrack}>
-                  <View
-                    style={[
-                      styles.safetixFill,
-                      { width: `${(totpCountdown / 15) * 100}%` },
-                    ]}
-                  />
-                </View>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.safetixCaption}>
-                    Las capturas de pantalla no son válidas
-                  </Text>
-                  <Text style={styles.safetixTimer}>{totpCountdown}s</Text>
-                </View>
-              </View>
-
-              <Text style={styles.tmPassHolder}>
-                {qrBundle.ticket.buyerName} • {qrBundle.ticket.ticketId}
-              </Text>
-            </View>
-          </View>
-        )}
-
-        {/* Selector de modo de prueba para el QR */}
-        <View style={styles.quickTestSection}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.quickTestTitle}>MODO DEL QR EN PANTALLA</Text>
-            {selectedTicketId && (
-              <TouchableOpacity onPress={() => handleResetTicket(selectedTicketId)}>
-                <Text style={styles.resetLink}>Restaurar este boleto</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-          <View style={styles.quickTestRow}>
-            {[
-              { id: 'VALID', label: 'Válido' },
-              { id: 'REPLAY', label: 'Replay' },
-              { id: 'FAKE_SIGNATURE', label: 'Firma Falsa' },
-              { id: 'FAKE_HMAC', label: 'HMAC Falso' },
-            ].map((m) => {
-              const active = qrMode === m.id;
-              return (
-                <TouchableOpacity
-                  key={m.id}
-                  style={[styles.quickPill, active && styles.quickPillActive]}
-                  onPress={() => setQrMode(m.id)}
-                >
-                  <Text
-                    style={[styles.quickPillText, active && styles.quickPillTextActive]}
-                  >
-                    {m.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      </ScrollView>
-    );
-  };
-
-  // ============================================================================
-  // PANTALLA 3: AFORO Y LIBRO MAYOR DE AUDITORÍA (MINIMALISTA)
-  // ============================================================================
-  const renderAuditTab = () => {
-    if (!dashboard) {
-      return (
-        <View style={styles.centerEmpty}>
-          <ActivityIndicator size="large" color="#026CDF" />
-        </View>
-      );
-    }
-
-    const { occupancy, securityCounters, chainIntegrity, recentLedger } = dashboard;
-
-    return (
-      <ScrollView
-        style={styles.screenScroll}
-        contentContainerStyle={styles.screenContainer}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Tarjeta Principal de Aforo */}
-        <View style={styles.whiteCard}>
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={styles.cardEyebrow}>AFORO DEL AUDITORIO</Text>
-              <Text style={styles.bigOccupancyNumber}>
-                {occupancy.checkedInCount}{' '}
-                <Text style={styles.bigOccupancyTotal}>/ {occupancy.totalCapacity}</Text>
-              </Text>
-            </View>
-            <View style={styles.occupancyBadge}>
-              <Text style={styles.occupancyBadgeText}>
-                {occupancy.capacityOccupancyPercent}%
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.mainProgressTrack}>
-            <View
-              style={[
-                styles.mainProgressFill,
-                { width: `${Math.min(100, occupancy.capacityOccupancyPercent)}%` },
-              ]}
-            />
-          </View>
-
-          <View style={styles.sectionGrid}>
-            {occupancy.sections.map((s) => (
-              <View key={s.section} style={styles.sectionMiniCard}>
-                <Text style={styles.sectionMiniName}>{s.section}</Text>
-                <Text style={styles.sectionMiniVal}>
-                  {s.inside}/{s.capacity}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Resumen de Seguridad en 4 Cajas Limpias */}
-        <View style={styles.metricsRow}>
-          <View style={styles.metricBox}>
-            <Text style={[styles.metricNum, { color: '#00A859' }]}>
-              {securityCounters.validEntries}
-            </Text>
-            <Text style={styles.metricLbl}>Válidos</Text>
-          </View>
-          <View style={styles.metricBox}>
-            <Text style={[styles.metricNum, { color: '#EA580C' }]}>
-              {securityCounters.replayBlocked}
-            </Text>
-            <Text style={styles.metricLbl}>Replay</Text>
-          </View>
-          <View style={styles.metricBox}>
-            <Text style={[styles.metricNum, { color: '#E11D48' }]}>
-              {securityCounters.fakeRejected}
-            </Text>
-            <Text style={styles.metricLbl}>Falsos</Text>
-          </View>
-          <View style={styles.metricBox}>
-            <Text style={[styles.metricNum, { color: '#026CDF' }]}>
-              {securityCounters.alreadyUsedBlocked}
-            </Text>
-            <Text style={styles.metricLbl}>Ya Usados</Text>
-          </View>
-        </View>
-
-        {/* Libro Mayor de Auditoría Hash-Chain */}
-        <View style={styles.whiteCard}>
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={styles.cardEyebrow}>LIBRO MAYOR (SHA-256 HASH-CHAIN)</Text>
-              <Text style={styles.chainStatusTitle}>
-                {chainIntegrity.intact
-                  ? `Cadena Íntegra • ${chainIntegrity.totalBlocks} bloques`
-                  : 'Alerta: Cadena Comprometida'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.verifyPill}
-              onPress={handleVerifyHashChain}
-              disabled={verifyingChain}
-            >
-              <Text style={styles.verifyPillText}>
-                {verifyingChain ? '...' : 'Verificar'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={{ marginTop: 12 }}>
-            {recentLedger.slice(0, 15).map((block) => {
-              const cfg = STATUS_CONFIG[block.validationResult] || STATUS_CONFIG.FAKE;
-              return (
-                <View key={block.blockIndex} style={styles.logRow}>
-                  <View style={[styles.logStatusDot, { backgroundColor: cfg.color }]} />
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.logMainText}>
-                        #{block.blockIndex} • {block.ticketId} ({block.section} {block.seatLabel})
-                      </Text>
-                      <Text style={[styles.logTag, { color: cfg.color }]}>
-                        {block.validationResult}
-                      </Text>
-                    </View>
-                    <Text style={styles.logHashText} numberOfLines={1}>
-                      {block.gateId} • {block.latencyMs}ms • SHA256: {block.blockHash.slice(0, 16)}...
-                    </Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-      </ScrollView>
-    );
-  };
-
-  return (
-    <SafeAreaView style={styles.safeRoot}>
-      <StatusBar barStyle="light-content" backgroundColor="#026CDF" />
-
-      {/* Header Estilo Ticketmaster (Con espacio libre a la derecha para el botón de Expo Go en iPhone) */}
-      <View style={styles.tmHeader}>
-        <View>
-          <Text style={styles.tmBrand}>ticketmaster</Text>
-          <TouchableOpacity
-            style={styles.connectionPill}
-            onPress={() => {
-              setTempUrlInput(serverUrl);
-              setShowConfigModal(true);
-            }}
-          >
-            <View
-              style={[
-                styles.connDot,
-                { backgroundColor: connected ? '#34D399' : '#FB7185' },
-              ]}
-            />
-            <Text style={styles.connText}>
-              {connected ? 'Conectado' : 'Sin conexión'} • Ajustar IP
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Contenido Principal */}
-      <View style={styles.body}>{activeTab === 'SCANNER' && renderScannerTab()}
-        {activeTab === 'WALLET' && renderWalletTab()}
-        {activeTab === 'AUDIT' && renderAuditTab()}
-      </View>
-
-      {/* Navegación Inferior Minimalista */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={styles.tabItem}
-          onPress={() => setActiveTab('SCANNER')}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'SCANNER' && styles.tabLabelActive]}>
-            Escáner
-          </Text>
-          {activeTab === 'SCANNER' && <View style={styles.tabIndicator} />}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.tabItem}
-          onPress={() => setActiveTab('WALLET')}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'WALLET' && styles.tabLabelActive]}>
-            Boletos QR
-          </Text>
-          {activeTab === 'WALLET' && <View style={styles.tabIndicator} />}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.tabItem}
-          onPress={() => setActiveTab('AUDIT')}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'AUDIT' && styles.tabLabelActive]}>
-            Auditoría
-          </Text>
-          {activeTab === 'AUDIT' && <View style={styles.tabIndicator} />}
-        </TouchableOpacity>
-      </View>
-
-      {/* Modal Minimalista de Configuración de Red */}
-      <Modal visible={showConfigModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Servidor de Validación</Text>
-            <Text style={styles.modalSub}>
-              Dirección IP local de tu computadora corriendo el backend Node.js:
-            </Text>
-            <TextInput
-              style={styles.modalInput}
-              value={tempUrlInput}
-              onChangeText={setTempUrlInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="http://10.100.86.55:4000"
-              placeholderTextColor="#94A3B8"
-            />
-            <View style={styles.rowBetween}>
-              <TouchableOpacity
-                style={[styles.tmOutlineButton, { flex: 1, marginRight: 8 }]}
-                onPress={() => setShowConfigModal(false)}
-              >
-                <Text style={styles.tmOutlineButtonText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.tmButton, { flex: 1, marginLeft: 8 }]}
-                onPress={() => {
-                  setServerUrl(tempUrlInput.trim());
-                  setShowConfigModal(false);
-                }}
-              >
-                <Text style={styles.tmButtonText}>Conectar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
-  );
+        <View style={s.metrics}><View style={s.metric}><Text style={s.metricValue}>{dashboard?.occupancy?.checkedInCount ?? '—'}</Text><Text style={s.small}>Personas dentro</Text></View><View style={s.metric}><Text style={s.metricValue}>{dashboard?.occupancy?.totalCapacity ?? '—'}</Text><Text style={s.small}>Aforo del evento</Text></View></View>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={s.activityToggle}><Text style={s.activityTitle}>Actividad reciente</Text><Text style={s.lime}>{expanded ? '−' : '+'}</Text></Pressable>
+        {expanded && <View style={s.activity}>{(dashboard?.recentLedger || []).slice(0, 8).map((entry) => <View style={s.activityRow} key={entry.blockHash}><View style={s.flex}><Text style={s.activityTitle}>{RESULTS[entry.validationResult]?.title || 'Lectura registrada'}</Text><Text style={s.small}>{entry.gateId} · {when(entry.timestampIso)}</Text></View><Text style={s.small}>{entry.seatLabel}</Text></View>)}{!dashboard?.recentLedger?.length && <Text style={s.copy}>Todavía no hay lecturas registradas.</Text>}</View>}
+      </>}
+      <Text style={s.footer}>AUDITORIO / CONTROL DE ACCESO{Platform.OS === 'web' ? ' · Vista web de Expo' : ''}</Text>
+    </ScrollView>
+    <Modal visible={cameraPickerOpen} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setCameraPickerOpen(false)}><View style={s.modalBackdrop}><View style={s.modal}><Text style={s.eyebrow}>CÁMARAS DEL DISPOSITIVO</Text><Text style={s.cardTitle}>Elige tu cámara</Text><Text style={s.copy}>{Platform.OS === 'web' ? 'Cámaras autorizadas en este navegador. Puedes conectar una webcam externa y actualizar la lista.' : Platform.OS === 'ios' ? 'Activa la cámara para consultar también sus lentes disponibles.' : 'Elige la cámara frontal o trasera del dispositivo.'}</Text>
+      <ScrollView style={s.cameraList}>{[AUTOMATIC_CAMERA, ...cameras].map((camera) => <Pressable key={camera.id} accessibilityRole="button" accessibilityLabel={camera.label} accessibilityState={{ selected: camera.id === selectedCamera.id, disabled: phase === 'checking' || phase === 'cooldown' }} disabled={phase === 'checking' || phase === 'cooldown'} onPress={() => chooseCamera(camera)} style={[s.cameraItem, camera.id === selectedCamera.id && s.cameraItemSelected]}><Text style={s.copy}>{camera.label}</Text><Text style={s.lime}>{camera.id === selectedCamera.id ? '✓' : '→'}</Text></Pressable>)}</ScrollView>
+      {Platform.OS === 'web' && <Button quiet onPress={showCameras} disabled={cameraListing}>Actualizar cámaras</Button>}<Button quiet onPress={() => setCameraPickerOpen(false)}>Volver al lector</Button></View></View></Modal>
+    <Modal visible={configOpen} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setConfigOpen(false)}><View style={s.modalBackdrop}><View style={s.modal}><Text style={s.eyebrow}>CONFIGURACIÓN DEL LECTOR</Text><Text style={s.cardTitle}>Conecta con el auditorio</Text><Text style={s.copy}>En el teléfono usa la dirección IP de la computadora y el puerto 4000. Ambos deben estar en la misma red Wi-Fi.</Text><Field label="Dirección del servidor" value={address} onChangeText={setAddress} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.10:4000" />{authError ? <Text style={s.error}>{authError}</Text> : null}<Text style={s.footnote}>Cambiar de servidor cierra la sesión actual. Lector: {scannerId}</Text><Button onPress={saveAddress} disabled={authBusy || phase === 'checking'}>Guardar conexión</Button><Button quiet onPress={() => setConfigOpen(false)}>Volver al lector</Button></View></View></Modal>
+  </SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  safeRoot: {
-    flex: 1,
-    backgroundColor: '#026CDF',
-  },
-  tmHeader: {
-    backgroundColor: '#026CDF',
-    paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tmBrand: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '900',
-    fontStyle: 'italic',
-    letterSpacing: -0.5,
-  },
-  connectionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-  },
-  connDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  connText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  body: {
-    flex: 1,
-    backgroundColor: '#F4F6F9',
-  },
-  screenScroll: {
-    flex: 1,
-  },
-  screenContainer: {
-    padding: 16,
-    paddingBottom: 32,
-  },
-  gateRow: {
-    paddingBottom: 12,
-    gap: 8,
-  },
-  gatePill: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginRight: 8,
-  },
-  gatePillActive: {
-    backgroundColor: '#026CDF',
-    borderColor: '#026CDF',
-  },
-  gatePillText: {
-    color: '#475569',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  gatePillTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  scannerWrapper: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: '#0F172A',
-    marginBottom: 14,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  cameraViewport: {
-    width: '100%',
-    height: 260,
-    backgroundColor: '#000000',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  cameraViewFull: {
-    flex: 1,
-    width: '100%',
-    height: 260,
-  },
-  reticleContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reticleFrame: {
-    width: 170,
-    height: 170,
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
-  },
-  cameraBottomPill: {
-    position: 'absolute',
-    bottom: 12,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 99,
-  },
-  cameraBottomText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  cameraEmpty: {
-    height: 220,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#FFFFFF',
-  },
-  cameraEmptyTitle: {
-    color: '#0F172A',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  cameraEmptySub: {
-    color: '#64748B',
-    fontSize: 13,
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  tmResultCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: 14,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  tmResultHeader: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tmResultStatus: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 0.3,
-  },
-  tmResultSub: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  tmLatencyBadge: {
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-  },
-  tmLatencyText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  tmSeatStrip: {
-    flexDirection: 'row',
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    paddingVertical: 12,
-  },
-  tmSeatCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  tmSeatDivider: {
-    width: 1,
-    backgroundColor: '#E2E8F0',
-  },
-  tmSeatLabel: {
-    color: '#64748B',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  tmSeatValue: {
-    color: '#0F172A',
-    fontSize: 18,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  tmResultBody: {
-    padding: 16,
-  },
-  tmHolderName: {
-    color: '#0F172A',
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  tmDetailMessage: {
-    color: '#64748B',
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 14,
-  },
-  tmActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  tmButton: {
-    backgroundColor: '#026CDF',
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tmButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  tmOutlineButton: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tmOutlineButtonText: {
-    color: '#334155',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  idleCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  idleTitle: {
-    color: '#0F172A',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  idleSub: {
-    color: '#64748B',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  quickTestSection: {
-    marginTop: 4,
-  },
-  quickTestTitle: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  resetLink: {
-    color: '#026CDF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  quickTestRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-    gap: 6,
-  },
-  quickPill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  quickPillActive: {
-    backgroundColor: '#026CDF',
-    borderColor: '#026CDF',
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    marginRight: 5,
-  },
-  quickPillText: {
-    color: '#334155',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  quickPillTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  // Ticketmaster SafeTix Pass
-  tmTicketPass: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    overflow: 'hidden',
-    marginBottom: 16,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
-  },
-  tmPassTopBar: {
-    backgroundColor: '#026CDF',
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 14,
-  },
-  tmPassEventType: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  tmPassEventTitle: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  tmPassVenue: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  tmPassSeatBar: {
-    backgroundColor: '#0153AD',
-    flexDirection: 'row',
-    paddingVertical: 12,
-  },
-  tmPassSeatLbl: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  tmPassSeatVal: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  tmPassQrSection: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  tmQrImage: {
-    width: 220,
-    height: 220,
-  },
-  safetixBarWrap: {
-    width: '100%',
-    marginTop: 12,
-    marginBottom: 10,
-  },
-  safetixTrack: {
-    height: 5,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 99,
-    overflow: 'hidden',
-    marginBottom: 6,
-  },
-  safetixFill: {
-    height: '100%',
-    backgroundColor: '#026CDF',
-  },
-  safetixCaption: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  safetixTimer: {
-    color: '#026CDF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  tmPassHolder: {
-    color: '#334155',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 4,
-  },
-  // Audit & Occupancy
-  whiteCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  cardEyebrow: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  bigOccupancyNumber: {
-    color: '#0F172A',
-    fontSize: 28,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  bigOccupancyTotal: {
-    color: '#94A3B8',
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  occupancyBadge: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 99,
-  },
-  occupancyBadgeText: {
-    color: '#026CDF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  mainProgressTrack: {
-    height: 8,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 99,
-    overflow: 'hidden',
-    marginVertical: 14,
-  },
-  mainProgressFill: {
-    height: '100%',
-    backgroundColor: '#026CDF',
-  },
-  sectionGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  sectionMiniCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    padding: 10,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  sectionMiniName: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  sectionMiniVal: {
-    color: '#0F172A',
-    fontSize: 14,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-    gap: 8,
-  },
-  metricBox: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  metricNum: {
-    fontSize: 20,
-    fontWeight: '900',
-  },
-  metricLbl: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  chainStatusTitle: {
-    color: '#0F172A',
-    fontSize: 15,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  verifyPill: {
-    backgroundColor: '#026CDF',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-  },
-  verifyPillText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  logRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  logStatusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 10,
-  },
-  logMainText: {
-    color: '#0F172A',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  logTag: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  logHashText: {
-    color: '#64748B',
-    fontSize: 11,
-    marginTop: 2,
-  },
-  rowBetween: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  centerEmpty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 6 : 10,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabLabel: {
-    color: '#64748B',
-    fontSize: 13,
-    fontWeight: '600',
-    paddingBottom: 6,
-  },
-  tabLabelActive: {
-    color: '#026CDF',
-    fontWeight: '800',
-  },
-  tabIndicator: {
-    width: 28,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#026CDF',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalSheet: {
-    width: '100%',
-    maxWidth: 380,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 20,
-  },
-  modalTitle: {
-    color: '#0F172A',
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  modalSub: {
-    color: '#64748B',
-    fontSize: 13,
-    marginTop: 4,
-    marginBottom: 14,
-  },
-  modalInput: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    color: '#0F172A',
-    fontSize: 14,
-    marginBottom: 16,
-  },
-  // Login & Operator Session Styles
-  loginCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-  },
-  loginBadgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 12,
-  },
-  securityChip: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-  },
-  securityChipText: {
-    color: '#026CDF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  loginTitle: {
-    color: '#0F172A',
-    fontSize: 20,
-    fontWeight: '900',
-  },
-  loginSubtitle: {
-    color: '#64748B',
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  authErrorBox: {
-    backgroundColor: '#FFF1F2',
-    borderWidth: 1,
-    borderColor: '#FECDD3',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 14,
-  },
-  authErrorText: {
-    color: '#E11D48',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  forceReleaseBtn: {
-    marginTop: 8,
-    backgroundColor: '#E11D48',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  forceReleaseBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  fieldLabel: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginBottom: 6,
-    marginTop: 6,
-  },
-  togglePassText: {
-    color: '#026CDF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  loginInput: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    color: '#0F172A',
-    fontSize: 14,
-    marginBottom: 8,
-  },
-  demoCredentialsBox: {
-    marginTop: 18,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  demoCredTitle: {
-    color: '#475569',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  demoCredText: {
-    color: '#64748B',
-    fontSize: 12,
-    marginTop: 3,
-  },
-  demoCredBold: {
-    color: '#0F172A',
-    fontWeight: '700',
-  },
-  operatorBar: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  operatorName: {
-    color: '#0F172A',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  operatorSub: {
-    color: '#00A859',
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  logoutPill: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 99,
-  },
-  logoutPillText: {
-    color: '#475569',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-});
+export default function App() { return <SafeAreaProvider><OperatorApp /></SafeAreaProvider>; }

@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "STC Validator — Módulo 6",
+    "name": "Auditorio · Acceso",
     "slug": "stc-modulo6-validator",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -17,7 +17,7 @@
         "CAMERA"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#070B14",
+        "backgroundColor": "#101310",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -30,9 +30,13 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Permitir que STC Validator acceda a la cámara para escanear boletos QR dinámicos."
+          "cameraPermission": "Permitir que Auditorio lea los códigos QR de los boletos de tus clientes.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
         }
-      ]
+      ],
+      "expo-font",
+      "expo-status-bar"
     ]
   }
 }
