@@ -35,11 +35,15 @@ export const RESULTS = {
   FAKE: { title: 'Boleto no válido', label: 'ACCESO RECHAZADO', color: '#ffb4a7', background: '#3a2522', symbol: '×', hint: 'No permitas el paso. Pide que abra el boleto original en su Wallet.' },
   UNCONFIRMED: { title: 'Lectura sin confirmar', label: 'COMPRUEBA LA CONEXIÓN', color: '#ffd18b', background: '#352a19', symbol: '!', hint: 'No se recibió una confirmación. Revisa la conexión antes de volver a escanear; el servidor podría haber registrado la entrada.' },
 };
-export function resultDetails(result) {
+export function resultDetails(result, scheme = 'dark') {
   const presentation = RESULTS[result?.status] || RESULTS.UNCONFIRMED;
   const message = result?.status === 'WRONG_EVENT' && result.expectedEvent?.name
     ? `Esta puerta valida «${result.expectedEvent.name}». El boleto no se utilizó en esta lectura.` : presentation.hint;
-  return { ...presentation, message };
+  const light = result?.status === 'VALID' ? { color: '#2e5118', background: '#e4f1d5' }
+    : result?.status === 'ALREADY_USED' ? { color: '#304f83', background: '#eaf0fc' }
+      : result?.status === 'FAKE' ? { color: '#912e22', background: '#fff0eb' }
+        : { color: '#785016', background: '#fff1d8' };
+  return { ...presentation, ...(scheme === 'light' ? light : {}), message };
 }
 export function createScanGuard() {
   let locked = false, completedAt = 0;

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AccessibilityInfo, Animated, AppState, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AccessibilityInfo, Animated, AppState, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, Text, TextInput, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
 import Constants from 'expo-constants';
 import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
+import * as SystemUI from 'expo-system-ui';
 import { io } from 'socket.io-client';
 import { apiRequest, createScanGuard, normalizeServer, resultDetails, RESULTS } from './src/operator.mjs';
-import { C, s } from './src/theme';
+import { getTheme, ThemeContext, useTheme } from './src/theme';
 import DeviceCamera, { discoverCameras, watchCameras } from './src/DeviceCamera';
 import { AUTOMATIC_CAMERA } from './src/cameras.mjs';
 
@@ -20,20 +21,25 @@ function defaultServer() {
 const when = (value) => value ? new Date(value).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' }) : '';
 /** @param {any} props */
 function Button({ children, onPress, quiet, disabled, accessibilityLabel, ...props }) {
+  const { s } = useTheme();
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel || children} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.button, quiet && s.quietButton, disabled && s.disabled, pressed && !disabled && s.pressed]} {...props}><Text style={[s.buttonText, quiet && s.quietText]}>{children}</Text></Pressable>;
 }
 /** @param {any} props */
 function Field({ label, ...props }) {
-  return <View style={s.field}><Text style={s.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholderTextColor="#76836b" style={s.input} {...props} /></View>;
+  const { C, s } = useTheme();
+  return <View style={s.field}><Text style={s.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholderTextColor={C.placeholder} style={s.input} {...props} /></View>;
 }
 function Brand() {
+  const { s } = useTheme();
   return <View style={s.brand}><View style={s.mark}><Text style={s.markText}>a↗</Text></View><View><Text style={s.wordmark}>AUDITORIO®</Text><Text style={s.brandSub}>PERSONAL DE ACCESO</Text></View></View>;
 }
 function Reticle({ animated, pulse }) {
+  const { s } = useTheme();
   return <Animated.View pointerEvents="none" style={[s.reticle, animated && { opacity: pulse }]}>{['tl', 'tr', 'bl', 'br'].map((corner) => <View key={corner} style={[s.corner, s[corner]]} />)}<View style={s.reticleDot} /></Animated.View>;
 }
 
 function OperatorApp() {
+  const { C, s, scheme } = useTheme();
   const [fontsLoaded, fontError] = useFonts({ Space: require('./assets/fonts/SpaceGrotesk.ttf'), DM: require('./assets/fonts/DMSans.ttf') });
   const [server, setServer] = useState(defaultServer), [address, setAddress] = useState(defaultServer);
   const [configOpen, setConfigOpen] = useState(false), [connection, setConnection] = useState('connecting');
@@ -58,7 +64,7 @@ function OperatorApp() {
   const [scannerId] = useState(() => `EXPO-${Platform.OS.toUpperCase()}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`);
   const access = dashboard?.accessControl, eventReady = !!dashboard && access?.ready !== false;
   const connected = connection === 'online', operational = !!session && connected && eventReady;
-  const presentation = result ? resultDetails(result) : null;
+  const presentation = result ? resultDetails(result, scheme) : null;
   // Expo Camera puede conservar el callback de montaje: consulta siempre el estado vigente del lector.
   useEffect(() => { scanState.current = { operational: operational && !cameraPickerOpen, cameraOn, cameraReady, phase }; }, [operational, cameraOn, cameraReady, phase, cameraPickerOpen]);
   useEffect(() => {
@@ -239,9 +245,9 @@ function OperatorApp() {
   }
 
   if (!fontsLoaded && !fontError) return <SafeAreaView style={s.safe}><ActivityIndicator color={C.lime} accessibilityLabel="Cargando lector" /></SafeAreaView>;
-  return <SafeAreaView style={s.safe} edges={['top', 'bottom']}><StatusBar barStyle="light-content" />
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom']}><StatusBar barStyle={scheme === 'light' ? 'dark-content' : 'light-content'} />
     <ScrollView ref={scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <View style={s.header}><Brand /><Pressable accessibilityRole="button" accessibilityLabel="Configurar conexión" onPress={() => { if (cameraOn) endCamera(); setAddress(server); setConfigOpen(true); }} style={s.connectionPill}><View style={[s.dot, !connected && { backgroundColor: '#ffd18b' }]} /><Text style={s.small}>{connected ? 'En línea' : connection === 'connecting' ? 'Conectando' : 'Sin conexión'}</Text></Pressable></View>
+      <View style={s.header}><Brand /><Pressable accessibilityRole="button" accessibilityLabel="Configurar conexión" onPress={() => { if (cameraOn) endCamera(); setAddress(server); setConfigOpen(true); }} style={s.connectionPill}><View style={[s.dot, !connected && { backgroundColor: C.warningInk }]} /><Text style={s.small}>{connected ? 'En línea' : connection === 'connecting' ? 'Conectando' : 'Sin conexión'}</Text></Pressable></View>
       <View style={s.hero}><Text style={s.eyebrow}>M6 / CONTROL DE ACCESO</Text><Text style={[s.title, session && { fontSize: 30, lineHeight: 34, letterSpacing: -1 }]}>{session ? 'Control de acceso.' : 'La entrada\nempieza aquí.'}</Text><Text style={s.subtitle}>{session ? 'Lee el QR de la Wallet y espera la confirmación antes de permitir el paso.' : 'Tu punto de acceso al auditorio. Identifícate para comenzar a validar boletos.'}</Text></View>
       {!connected && <View style={s.warning}><Text style={s.warningText}>{server ? 'No hay conexión con el servidor del auditorio. Comprueba la red para continuar.' : 'Configura la dirección del servidor del auditorio para conectar este lector.'}</Text><Button quiet onPress={server ? reconnect : () => setConfigOpen(true)} disabled={connection === 'connecting'}>{server ? 'Reintentar conexión' : 'Configurar conexión'}</Button></View>}
       {authError ? <Text accessibilityRole="alert" style={s.error}>{authError}</Text> : null}
@@ -267,8 +273,8 @@ function OperatorApp() {
               onReady={(info) => { setCameraReady(true); setCanTorch(info.torchAvailable); }} onCameras={setCameras}
               onError={(message) => { endCamera(); setCameraError(message); }} /> : <View style={s.cameraEmpty}><Text style={s.scanSymbol}>⌗</Text><Text style={s.emptyTitle}>El QR del cliente va aquí</Text><Text style={s.emptyCopy}>Pídele que abra el boleto en su Wallet y aumente el brillo de su pantalla.</Text></View>}
             <Reticle animated={cameraOn && phase === 'scanning'} pulse={pulse} />
-            {cameraOn && phase === 'checking' && <View style={s.checking}><ActivityIndicator size="large" color={C.lime} /><Text style={s.emptyTitle}>Comprobando boleto…</Text></View>}
-            {cameraOn && !cameraReady && <View style={s.cameraLabel}><Text style={s.small}>Iniciando cámara…</Text></View>}
+            {cameraOn && phase === 'checking' && <View style={s.checking}><ActivityIndicator size="large" color={C.cameraAccent} /><Text style={[s.emptyTitle, s.overlayText]}>Comprobando boleto…</Text></View>}
+            {cameraOn && !cameraReady && <View style={s.cameraLabel}><Text style={[s.small, s.overlayText]}>Iniciando cámara…</Text></View>}
           </View>
           {cameraError ? <Text accessibilityRole="alert" style={s.error}>{cameraError}</Text> : null}
           {presentation && <View accessibilityLiveRegion="polite" onLayout={(event) => scroll.current?.scrollTo({ y: Math.max(0, scannerY.current + event.nativeEvent.layout.y - 22), animated: !reduceMotion })} style={[s.result, { backgroundColor: presentation.background, borderColor: presentation.color }]}><Text style={[s.resultEyebrow, { color: presentation.color }]}>{presentation.symbol} {presentation.label}</Text><Text style={[s.resultTitle, { color: presentation.color }]}>{presentation.title}</Text><Text style={s.resultCopy}>{presentation.message}</Text>{result.ticket && <Text style={s.seat}>{[result.ticket.section, result.ticket.row && result.ticket.seat ? `${result.ticket.row}–${result.ticket.seat}` : ''].filter(Boolean).join(' / ')}</Text>}</View>}
@@ -289,4 +295,11 @@ function OperatorApp() {
     <Modal visible={configOpen} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setConfigOpen(false)}><View style={s.modalBackdrop}><View style={s.modal}><Text style={s.eyebrow}>CONFIGURACIÓN DEL LECTOR</Text><Text style={s.cardTitle}>Conecta con el auditorio</Text><Text style={s.copy}>En el teléfono usa la dirección IP de la computadora y el puerto 4000. Ambos deben estar en la misma red Wi-Fi.</Text><Field label="Dirección del servidor" value={address} onChangeText={setAddress} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.10:4000" />{authError ? <Text style={s.error}>{authError}</Text> : null}<Text style={s.footnote}>Cambiar de servidor cierra la sesión actual. Lector: {scannerId}</Text><Button onPress={saveAddress} disabled={authBusy || phase === 'checking'}>Guardar conexión</Button><Button quiet onPress={() => setConfigOpen(false)}>Volver al lector</Button></View></View></Modal>
   </SafeAreaView>;
 }
-export default function App() { return <SafeAreaProvider><OperatorApp /></SafeAreaProvider>; }
+export default function App() {
+  const theme = getTheme(useColorScheme());
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(theme.C.bg).catch(() => {});
+    if (Platform.OS === 'web') document.documentElement.style.colorScheme = theme.scheme;
+  }, [theme]);
+  return <ThemeContext.Provider value={theme}><SafeAreaProvider><OperatorApp /></SafeAreaProvider></ThemeContext.Provider>;
+}
