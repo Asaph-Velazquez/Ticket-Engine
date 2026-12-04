@@ -174,7 +174,7 @@ test('Wallet con identidad visual común y acceso usable en móvil', async ({ pa
 });
 
 test('la Wallet conserva los recursos del nuevo diseño sin conexión', async ({ browser }) => {
-  const context = await browser.newContext({ serviceWorkers: 'allow' });
+  const context = await browser.newContext({ serviceWorkers: 'allow', colorScheme: 'dark' });
   const page = await context.newPage();
   await page.goto('http://localhost:8080/wallet/');
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -182,6 +182,9 @@ test('la Wallet conserva los recursos del nuevo diseño sin conexión', async ({
   await context.setOffline(true); await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#login-submit')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(16, 17, 16)');
-  expect(await page.evaluate(async () => { const cache = await caches.open('wallet-qr-v23'); return Boolean(await cache.match('./src/js/vendor/gsap.min.js')) && Boolean(await cache.match('./src/css/experience.css')); })).toBe(true);
+  expect(await page.evaluate(async () => { const cache = await caches.open('wallet-qr-v24'); return Boolean(await cache.match('./src/js/vendor/gsap.min.js')) && Boolean(await cache.match('./src/css/experience.css')) && Boolean(await cache.match('./src/css/theme.css')); })).toBe(true);
+  await page.emulateMedia({ colorScheme: 'light' });
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 248, 242)');
+  await expect(page.locator('#login-submit')).toBeVisible();
   await context.close();
 });

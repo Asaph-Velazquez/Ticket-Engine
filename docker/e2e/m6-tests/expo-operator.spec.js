@@ -40,6 +40,7 @@ test('Expo impide activar la cámara sin evento y permite configurar el servidor
 });
 
 test('Expo lee píxeles QR reales, valida con M1/M6, pausa y rechaza el reingreso', async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   const buyer = await purchase(request);
   expect((await request.post('/api/integration/m4/sync')).ok()).toBe(true);
   const password = readFileSync('/run/secrets/m1-admin-password', 'utf8').trim();
@@ -62,6 +63,25 @@ test('Expo lee píxeles QR reales, valida con M1/M6, pausa y rechaza el reingres
   await expect.poll(() => page.evaluate(() => cameraStats.stopped)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Salir', exact: true }).click();
   await expect(page.getByText('Entra con tu cuenta', { exact: true })).toBeVisible();
+});
+
+test('Expo cambia de tema sin reiniciar el formulario ni cerrar el modal', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto(expo);
+  const email = page.getByLabel('Correo', { exact: true }); await email.fill('tema@example.com');
+  await expect(email).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(email).toHaveCSS('color', 'rgb(32, 41, 28)');
+  await page.screenshot({ path: '/results/theme-expo-light.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(email).toHaveCSS('background-color', 'rgb(17, 23, 14)');
+  await expect(email).toHaveValue('tema@example.com');
+  await page.getByRole('button', { name: 'Configurar conexión', exact: true }).click();
+  const server = page.getByLabel('Dirección del servidor', { exact: true }); await server.fill('http://192.168.1.20:4000');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(server).toBeVisible(); await expect(server).toHaveValue('http://192.168.1.20:4000');
+  await expect(server).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.getByRole('button', { name: 'Volver al lector', exact: true }).click();
+  await expect(email).toHaveValue('tema@example.com');
 });
 
 const cameras = [

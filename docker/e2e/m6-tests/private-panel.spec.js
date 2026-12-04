@@ -101,3 +101,23 @@ test('una revocación del servidor vuelve inmediatamente al acceso privado', asy
   await expect(page.locator('#protectedPanel')).toBeHidden(); await expect(page.locator('#privateHeader')).toBeHidden();
   await expect(page.locator('#opMsg')).toContainText('sesión'); await expect(page.locator('#ledgerTableBody')).toBeEmpty();
 });
+
+test('M6 sigue el tema del navegador conservando sesión, cámara y resultado', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await camera(page); await page.goto('/'); await login(page);
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 248, 242)');
+  await page.locator('#cameraStart').click(); await expect(page.locator('#cameraViewport')).toBeVisible();
+  const count = await page.evaluate(() => cameraStats.requests.length);
+  await page.evaluate(() => renderLastScanBanner({ status: 'VALID', ticket: { section: 'Platea', row: 'A', seat: '1' } }));
+  await expect(page.locator('#lastScanBanner')).toHaveCSS('background-color', 'rgb(228, 241, 213)');
+  await page.screenshot({ path: '/results/theme-m6-light.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(16, 19, 16)');
+  await expect(page.locator('#lastScanBanner')).toHaveCSS('background-color', 'rgb(41, 59, 24)');
+  await expect(page.locator('#bannerTitle')).toHaveText('Adelante');
+  await expect(page.locator('#opSessionBox')).toBeVisible(); await expect(page.locator('#cameraViewport')).toBeVisible();
+  expect(await page.evaluate(() => cameraStats.requests.length)).toBe(count);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('#bannerTitle')).toHaveText('Adelante');
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+});

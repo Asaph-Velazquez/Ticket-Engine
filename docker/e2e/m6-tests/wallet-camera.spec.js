@@ -245,6 +245,9 @@ test('Wallet real → imagen del QR → cámara → M6 → Wallet USADO y reingr
   await wallet.locator('#login-email').fill(buyer.email); await wallet.locator('#login-password').fill(buyer.password);
   await wallet.locator('#login-submit').click(); await wallet.locator('#ticket-list button').first().click();
   await expect(wallet.locator('#qr-card')).toBeVisible();
+  await wallet.emulateMedia({ colorScheme: 'light' });
+  await expect(wallet.locator('#qr-card')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(wallet.locator('#qrcode')).toHaveCSS('filter', 'none');
   const captureWallet = () => wallet.locator('#qrcode').screenshot().then((png) => `data:image/png;base64,${png.toString('base64')}`);
   await camera(page); await page.goto('/'); await page.locator('#opEmail').fill(email); await page.locator('#opPassword').fill(password);
   await page.locator('#opGate').fill('PUERTA-CAMARA-QA'); await page.locator('#opLoginBtn').click();
@@ -256,6 +259,8 @@ test('Wallet real → imagen del QR → cámara → M6 → Wallet USADO y reingr
     const res = await request.get('http://gateway:8080/m4/api/wallet/me/tickets', { headers: { Authorization: `Bearer ${buyer.token}` } });
     return (await res.json()).tickets.find((t) => t.ticketId === buyer.ticketId)?.status;
   }).toBe('USADO');
+  await wallet.emulateMedia({ colorScheme: 'dark' });
+  await expect(wallet.locator('#qr-card')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await pointAt(page, await captureWallet()); await page.locator('#cameraNext').click();
   await expect(page.locator('#bannerTitle')).toHaveText('Este boleto ya entró');
   await page.screenshot({ path: '/results/m6-camera-wallet.png', fullPage: true });
