@@ -1,6 +1,34 @@
 # Módulo 6: Control de Acceso en Puertas (Validator App) y Registro de Auditoría
 
-Implementación del **Módulo 6** con **Backend en Node.js** y **App Móvil en Expo (React Native)** con diseño minimalista inspirado en **Ticketmaster (`SafeTix™`)**, 100% integrada con el formato de Wallet y QR Dinámico del **Módulo 5** (`ticketId.ventana.mac` + `Web Crypto API`).
+Implementación del **Módulo 6** con **Backend en Node.js** y **App Móvil en Expo (React Native)**,
+con la identidad visual del Auditorio: fondo oscuro, acento lima, Space Grotesk y DM Sans.
+El lector recibe los QR dinámicos de la Wallet del **Módulo 5** (`ticketId.ventana.mac`).
+
+La app móvil se centra en la sesión del operador, el evento autorizado, la cámara y el resultado.
+Incluye linterna, cambio de cámara, pausa entre clientes, estados de conexión y permisos, y aforo
+y actividad recientes. No precarga credenciales ni incluye una Wallet de demostración.
+Consulta las [instrucciones de Expo Go y verificación](mobile-validator/README.md).
+
+## Panel privado y movimiento
+
+En `http://localhost:4000` solo se muestra el acceso hasta verificar una sesión de personal o
+administración. El lector, el evento, el aforo, los boletos, el registro y los datos de conexión
+están ocultos y fuera de la navegación por teclado antes del login. La cámara requiere una acción
+del operador después de entrar. Al cerrar, revocar o expirar la sesión se ocultan y limpian los
+datos, se detiene la cámara, se cancela la carga pendiente y se desconecta el canal en tiempo real.
+
+Los endpoints `/api/tickets/*`, `/api/audit/*`, `/api/integration/*`, `/api/wallet/*`,
+`/api/simulator/*` y `/api/auth/session-status/*` exigen `Authorization: Bearer <jwtToken>` de
+un operador activo, también en demo. Sin sesión responden 401. `/api/health` público solo devuelve
+`{ok:true,module:"M6"}`; los detalles de red, base de datos y PKI requieren ese Bearer.
+La llave pública PKI y la configuración necesaria para iniciar sesión siguen siendo públicas.
+Socket.IO recibe `auth: { authorization: "Bearer <jwtToken>" }` y comprueba la sesión al conectar
+y antes de enviar datos; corta la conexión al revocar o expirar el token. Expo utiliza el mismo acceso.
+
+Iconos SVG locales acompañan las pestañas y acciones. Las entradas del panel, el cambio de pestaña,
+los resultados y las filas tienen transiciones breves, con movimiento reducido dinámico y sin nuevas
+dependencias. Las pruebas Docker cubren privacidad HTTP/WebSocket, restauración inválida, cierre
+con respuesta tardía, revocación, móvil y QR real: 31/31 recorridos Playwright y smoke de 20/20 pasos.
 
 ---
 
@@ -289,15 +317,11 @@ Este guión está estructurado siguiendo exactamente el recorrido visual de izqu
 
 ## 🚀 Cómo Ejecutar el Proyecto
 
-### 1. Iniciar el Backend (Node.js)
-```bash
-cd backend
-npm install
-npm start
+### 1. Iniciar el backend integrado desde la raíz
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.sistema.yml up -d --wait m6-validator
 ```
 
-### 2. Iniciar la App Móvil (Expo) en tu iPhone o Android
-```bash
-cd mobile-validator
-npx expo start
-```
+### 2. Iniciar Expo en iPhone o Android
+Sigue [mobile-validator/README.md](mobile-validator/README.md): Metro y las herramientas de Node
+se ejecutan dentro de Docker; Expo Go se ejecuta en el teléfono conectado a la misma red.

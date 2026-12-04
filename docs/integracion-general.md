@@ -2,6 +2,9 @@
 
 Rama `integracion-general`. Reúne los seis módulos del sistema en un solo despliegue Docker.
 
+El [diagrama relacional](diagrama-relacional.md) muestra las tablas activas, las claves foráneas
+reales y las referencias entre módulos mediante APIs.
+
 ## Arranque
 
 Solo se requiere Docker Desktop.
@@ -43,6 +46,19 @@ estados libre, elegido, apartado y vendido conservan la lógica de M2 y la actua
 La Wallet presenta los boletos como pases y mantiene el QR negro sobre blanco, sin animar su contraste.
 Su service worker v23 incluye los nuevos estilos, fuentes y GSAP dentro de los recursos de aplicación.
 
+La selección de asientos muestra el costo acumulado desde el primer clic, antes del login y de la
+reserva. M3 obtiene de las zonas de M2 el precio en centavos y el nombre de la zona; el navegador
+actualiza el desglose y el total al seleccionar, quitar o perder un asiento por el mapa firmado.
+El importe aparece junto al botón de continuar, también en móvil, y en el resumen de la orden.
+Al apartar se usa el importe confirmado por el servidor; el precio mostrado en el navegador no
+determina el cobro. Cancelar la reserva limpia la selección y el total. Una selección sin precio
+conocido muestra «Por confirmar» y no habilita continuar.
+
+Verificación del costo: 23 recorridos existentes del portal y tres nuevos casos de precios aprobados
+en Docker (estos últimos en 5.0 s): zonas de $350.00 y $150.50 suman $500.50, importes de un centavo,
+quitar asientos, móvil, preselección, confirmación del servidor, cancelación y otro comprador que
+aparta un lugar. Sintaxis PHP y JavaScript válida. Captura: `artifacts/qa/checkout-selection-total-mobile.png`.
+
 Verificación de esta unificación: 11/11 pruebas del portal aprobadas (21.3 s), más el recorrido de
 cámara con un QR mostrado por la Wallet real (6.4 s), ingreso registrado y reingreso rechazado.
 Incluye revisión móvil y disponibilidad sin conexión de los recursos visuales; esta última prueba
@@ -76,6 +92,20 @@ y `#actividad`. Al cambiar de sección se comprueban los cambios pendientes en e
 En móvil, el menú superior se desplaza horizontalmente y las tablas tienen su propio desplazamiento.
 Los tokens permanecen solo en memoria y se renuevan desde la sesión común. Cerrar sesión o perder la
 capacidad de renovarla oculta todo el panel y limpia los formularios y códigos de conexión.
+
+La administración incluye iconos SVG animados al pasar el cursor o enfocar con teclado, tarjetas
+escalonadas y transiciones breves al cambiar de sección, abrir el editor o actualizar filas de eventos
+y tablas de M1. El icono de actualización gira mientras la petición está pendiente. Los recursos
+`admin-motion.css` y `admin-motion.js` son locales, usan CSS y Web Animations sin nuevas dependencias
+y respetan `prefers-reduced-motion`, incluso al cambiar esa preferencia durante el uso. Las listas
+largas animan como máximo sus diez primeras filas y las acciones no esperan a terminar la transición.
+El editor también evita el desplazamiento suave cuando se solicita movimiento reducido.
+
+Verificación de animaciones: **23/23 pruebas Playwright aprobadas (34.1 s)** en Docker. Incluye CSP
+sin violaciones, filtros, indicador de actualización, reducción de movimiento durante una petición,
+editor con foco, todas las secciones de M1, navegación rápida, móvil y los recorridos existentes de
+compra, Wallet, permisos y sesión. Capturas: `artifacts/qa/admin-motion-editor.png` y
+`artifacts/qa/admin-motion-mobile.png`. El gateway sirve los archivos mediante el volumen existente.
 
 El gateway publica las rutas de M1 bajo `/m1/ui/`, `/m1/admin/*`, `/m1/devices` y `/m1/pki/*`.
 Los permisos se comprueban en el backend de M1; un comprador recibe 403 en sus APIs administrativas.
@@ -136,9 +166,32 @@ docker run --rm --network container:ticket-engine-gateway-1 `
 
 ### Leer el QR de la Wallet con la cámara del navegador
 
+La interfaz de M6 comparte la identidad del sistema (fondo oscuro, lima, Space Grotesk y DM Sans)
+en Expo y en web, con prioridad para evento de puerta, cámara y resultado. El lector web muestra
+únicamente la respuesta de su propia validación; los WebSocket de otras puertas actualizan el
+aforo y la auditoría, sin mostrar una autorización ajena en el lector.
+
+La app Expo se renovó como una pantalla operativa sin Wallet ni simuladores, con acceso M1,
+dirección de servidor configurable, permiso de cámara, trasera por defecto, linterna y giro,
+pausa entre boletos y liberación al entrar a segundo plano. Un fallo de red muestra «Lectura sin
+confirmar» y no reintenta automáticamente. El cooldown se conserva incluso al reiniciar la cámara.
+No guarda tokens en disco ni precarga credenciales. Las fuentes se empaquetan para operar sin CDN.
+Las instrucciones de arranque con Docker y Expo Go están en `modulos/m6/mobile-validator/README.md`.
+
+Verificación de esta interfaz: **22/22 pruebas Playwright aprobadas (22.2 s)** —19 del lector web
+y 3 de Expo web— y **9/9 pruebas del cliente móvil**. Incluye QR reales de boletos emitidos por el
+sistema, autorización, reingreso, evento distinto, permisos, segundo plano, fallos de red, identidad
+visual y separación entre puertas. Lint y `tsc --noEmit` con `checkJs` pasan; se corrigieron los
+errores anteriores del lector. `expo install --check` confirma las versiones compatibles del SDK 58
+y se exportaron correctamente Android, iOS y web. La prueba física con Expo Go sigue pendiente.
+Capturas: `artifacts/qa/m6-expo-login.png`, `m6-expo-valid.png`, `m6-operator-desktop.png`,
+`m6-operator-mobile.png` y `m6-operator-capacity.png`.
+
 1. Abre `http://localhost:4000` e inicia sesión con una cuenta `staff` o `admin` de M1 y tu puerta.
 2. En **Lector**, pulsa **Activar cámara** y concede el permiso. Puedes elegir la cámara; por defecto se
    solicita la trasera en un teléfono y la disponible en una computadora.
+   También puedes pulsar **Detectar cámaras** primero para dar permiso y elegir una cámara integrada
+   o una webcam externa antes de iniciar la vista. La lista se actualiza al conectar/desconectar equipos.
 3. El cliente abre su boleto en la Wallet. Encuadra el QR dinámico que muestra en pantalla.
 4. El resultado aparece tanto arriba como junto a la cámara: entrada registrada, boleto ya usado,
    QR vencido o boleto no válido. Pulsa **Escanear siguiente** para atender a otra persona.
@@ -147,6 +200,20 @@ El lector decodifica los fotogramas localmente con jsQR 1.4.0 (Apache-2.0, copia
 `modulos/m6/backend/public/vendor/`), sin CDN. Solo envía el texto `ticketId.ventana.mac`, la puerta y
 el identificador del lector a `POST /api/access/validate`, con el Bearer de la sesión del operador.
 La cámara se libera al apagarla, cerrar sesión, cambiar a Aforo/Registro u ocultar/salir de la página.
+Cambiar de cámara libera la anterior y conserva la pausa si ya se validó un boleto: hay que pulsar
+**Escanear siguiente** para reanudar. Si se desconecta la cámara activa, se detiene la vista y se pide
+elegir otra, sin cambiar silenciosamente a un dispositivo distinto.
+
+En la app Expo el mismo control se abre con **Elegir cámara**. Expo web enumera todos los dispositivos
+autorizados y usa `deviceId` exacto, con jsQR local. En iOS se ofrecen frontal/trasera y las lentes
+disponibles de la cámara activa (`getAvailableLensesAsync`/`selectedLens`); en Android, Expo Camera
+ofrece frontal/trasera. La selección no añade otro módulo nativo ni exige un development build.
+La prueba física en Expo Go sigue pendiente.
+
+Verificación del selector: **27/27 pruebas Playwright aprobadas (29.8 s)** y **12/12 del cliente móvil**,
+con lint, tipos y exportación Android/iOS/web correctos. Incluye tres cámaras emuladas, selección USB
+antes de activar, cambio/liberación de cámara, conexión/desconexión y pausa conservada en web y Expo web.
+Capturas: `artifacts/qa/m6-camera-selection-web.png` y `m6-camera-selection-expo.png`.
 Los permisos denegados, la ausencia de cámara y los fallos de conexión se explican en pantalla.
 
 En la misma computadora, `localhost` permite usar la cámara. Para abrir el lector con la IP de la
@@ -168,8 +235,14 @@ docker run --rm --network container:ticket-engine-m6-validator-1 `
   -v "${PWD}/docker/e2e/m6-tests:/qa/m6-tests:ro" `
   -v "${PWD}/artifacts/qa:/results" `
   -v "${PWD}/.secrets/sistema/m1-admin-password:/run/secrets/m1-admin-password:ro" `
-  ticket-engine-browser-tests:dev npx playwright test --config m6-camera.config.js
+  ticket-engine-browser-tests:dev npx playwright test --config m6-camera.config.js wallet-camera
 ```
+
+Para sumar los tres recorridos de Expo a la suite anterior, exporta su web a
+`artifacts/qa/m6-operator-export` y sirve esa carpeta en el puerto 4100 dentro de la red de M6 con
+`mobile-validator/tools/serve-preview.mjs` y omite el argumento `wallet-camera`.
+Expo web incluye jsQR en su paquete y decodifica los píxeles de la cámara emulada;
+la sesión y la validación utilizan los servicios M1/M6 reales.
 
 La imagen de pruebas se construye con `docker compose --profile tools build browser-tests`.
 
@@ -328,6 +401,27 @@ generados en `.secrets/sistema/`. `ENABLE_DEV_STUB=false` en el sistema integrad
 - Estado `VENCIDO` (lo envía M4) y prueba `tests/cripto/jws.mjs`.
 
 ### M6
+
+El panel de `http://localhost:4000` arranca con el formulario de acceso. El resto queda oculto e
+inactivo hasta verificar la sesión: no consulta boletos, aforo, auditoría ni abre Socket.IO antes
+de entrar. Al cerrar o perder la sesión limpia los datos, apaga la cámara, aborta las peticiones
+y descarta respuestas tardías. Una sesión guardada se valida con `/api/auth/me` antes de mostrar
+el panel. Un fallo al consultar la configuración mantiene el bloqueo y permite reintentar.
+
+El servidor exige un Bearer de operador activo para `/api/tickets/*`, `/api/audit/*`,
+`/api/integration/*`, `/api/wallet/*`, `/api/simulator/*` y `/api/auth/session-status/*`, incluso
+en demo. El health público devuelve solo `ok` y `module`; sus detalles requieren sesión.
+Socket.IO exige `auth.authorization`, verifica antes de emitir y desconecta sesiones vencidas
+o revocadas. Expo consulta los datos y conecta el socket después del login, con su Bearer;
+también limpia aforo, actividad y resultados al salir. Los scripts de integración envían sesión.
+
+Iconos SVG y animaciones locales acompañan acciones, pestañas, entradas, resultados y filas.
+El movimiento reducido se respeta al inicio y al cambiar la preferencia; las transiciones no
+retrasan las acciones. Verificación: **31/31 Playwright (34.4 s)**, **20/20 pasos de smoke**,
+**12/12 pruebas del cliente Expo**, lint y tipos sin errores, y exportación web/Android/iOS
+aprobada en Docker. Incluye bloqueo HTTP/WebSocket sin sesión, restauración inválida, fallo de
+configuración, respuesta tardía tras logout, revocación real, móvil y lectura QR de Wallet.
+La prueba física con Expo Go sigue pendiente. Captura: `artifacts/qa/m6-private-login.png`.
 - `m4Sync.js`: sincroniza el padrón de M4 cada 10 s (`/api/integration/m4`, `/api/integration/m4/sync`).
 - `db.upsertM4Tickets`: guarda el JWS, la `skSession` y la llave de M4; conserva el estado de puerta.
   La migración de arranque ya no vuelve a firmar los boletos que vienen de M4.
@@ -416,8 +510,8 @@ Cinco frentes que faltaban, desarrollados en paralelo y verificados juntos al fi
 
 - **M6:** su repositorio versiona `backend/data/ledger_store.json`, que contiene la llave privada PKI
   de desarrollo, y también `backend/node_modules`. Conviene quitarlos del historial y rotar esa llave.
-- **M6:** `/api/tickets/*/reset`, `/api/integration/*/sync` y `/api/audit/*` no piden autenticación.
-  Para la demo sirve; en puerta real no.
+- **M6 (resuelto):** boletos, auditoría, simulador, exportación y sincronización ahora exigen una
+  sesión activa de operador. Los scripts de smoke y revocación envían el Bearer de M6.
 - **M1:** la CRL se sirve desde caché hasta la siguiente revocación, así que su `nextUpdate` queda vencido tras
   24 h sin revocaciones (M5 y M6 toleran 168 h). La TTP no publica CRL de la raíz.
 - **M3:** el log `crypto_tunnel.log` escribe en claro los metadatos del comprador y parte de la llave
