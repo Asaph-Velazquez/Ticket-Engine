@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 
 const host = document.getElementById('stage');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const lightTheme = matchMedia('(prefers-color-scheme: light)');
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ alpha: true, antialias: devicePixelRatio < 2, powerPreference: 'low-power' });
@@ -24,6 +25,14 @@ if (renderer) {
   const ringGeometry = new THREE.TorusGeometry(1.8, .009, 8, 120);
   const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xa4b676, transparent: true, opacity: .4 });
   const ring = new THREE.Mesh(ringGeometry, ringMaterial); ring.rotation.x = 1.15; ring.rotation.y = .3; group.add(ring);
+  function applyTheme() {
+    material.color.setHex(lightTheme.matches ? 0x78914e : 0xd9e4b8);
+    material.envMapIntensity = lightTheme.matches ? 1.2 : 1.6;
+    ringMaterial.color.setHex(lightTheme.matches ? 0x567231 : 0xa4b676);
+    ringMaterial.opacity = lightTheme.matches ? .65 : .4;
+    renderer.render(scene, camera);
+  }
+  applyTheme(); lightTheme.addEventListener('change', applyTheme);
   group.rotation.set(.3, -.45, -.35);
   scene.add(new THREE.AmbientLight(0xffffff, 1));
   const light = new THREE.DirectionalLight(0xf6ffdd, 3); light.position.set(3, 4, 5); scene.add(light);
@@ -46,6 +55,6 @@ if (renderer) {
   function move(event) { const rect = host.getBoundingClientRect(); pointer.x = Math.max(-1, Math.min(1, (event.clientX - rect.left) / rect.width * 2 - 1)); pointer.y = Math.max(-1, Math.min(1, (event.clientY - rect.top) / rect.height * 2 - 1)); }
   window.addEventListener('pointermove', move, { passive: true }); document.addEventListener('visibilitychange', resume); reduced.addEventListener('change', resume);
   renderer.domElement.addEventListener('webglcontextlost', (event) => { event.preventDefault(); if (frame !== null) cancelAnimationFrame(frame); host.classList.remove('has-webgl'); renderer.domElement.hidden = true; });
-  window.addEventListener('pagehide', (event) => { if (event.persisted) return; if (frame !== null) cancelAnimationFrame(frame); observer.disconnect(); size.disconnect(); window.removeEventListener('pointermove', move); document.removeEventListener('visibilitychange', resume); reduced.removeEventListener('change', resume); geometry.dispose(); material.dispose(); ringGeometry.dispose(); ringMaterial.dispose(); texture.dispose(); renderer.dispose(); });
+  window.addEventListener('pagehide', (event) => { if (event.persisted) return; if (frame !== null) cancelAnimationFrame(frame); observer.disconnect(); size.disconnect(); window.removeEventListener('pointermove', move); document.removeEventListener('visibilitychange', resume); reduced.removeEventListener('change', resume); lightTheme.removeEventListener('change', applyTheme); geometry.dispose(); material.dispose(); ringGeometry.dispose(); ringMaterial.dispose(); texture.dispose(); renderer.dispose(); });
   resize(); resume();
 }

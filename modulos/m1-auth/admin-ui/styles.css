@@ -1,4 +1,5 @@
 @font-face { font-family: "Manrope"; src: url("fonts/manrope.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+:root{color-scheme:light dark}
 :root {
   --bg: #eef2f7; --card: #fff; --ink: #18212f; --muted: #5b6577; --line: #d9dfe8; --soft: #f5f7fb;
   --brand: #2b54d9; --brand-soft: #e8eefc; --brand-ink: #fff; --ok: #137a4b; --bad: #c2362b; --warn: #a86400;
@@ -86,4 +87,17 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
   .brand small { display: none; }
   #whoami { display: none; }
   .card { padding: 16px; }
+}
+
+@media(prefers-color-scheme:dark){
+  :root{--bg:#101310;--card:#191e16;--ink:#edf0e6;--muted:#a5af9c;--line:#3a4531;--soft:#252e1d;--brand:#dbff73;--brand-soft:#29351c;--brand-ink:#172011;--ok:#b5e798;--bad:#ffb4a7;--warn:#ffd18b;color-scheme:dark}
+  input,select{background:#11170e;color:var(--ink);border-color:#63754e}
+  table th,thead{background:#151c10;color:var(--muted)}
+  tbody tr:hover,code{background:var(--soft)}
+  .b-active,.b-valid{background:#293b18;color:#d2f5a2}
+  .b-revoked,.b-deactivated{background:#3a2522;color:#ffb4a7}
+  .b-locked{background:#352a19;color:#ffe1af}
+  dialog{background:var(--card);color:var(--ink)}
+  .toast{background:#293b18;color:#d2f5a2;border:1px solid #7c9558}
+  .toast.error-bg{background:#3a2522;color:#ffb4a7;border-color:#aa7367}
 }

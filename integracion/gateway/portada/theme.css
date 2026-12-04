@@ -1,0 +1,49 @@
+/* La preferencia se resuelve en CSS desde el primer render y cambia sin recargar. */
+:root{color-scheme:light dark}
+@media(prefers-color-scheme:light){
+  body.experience,body.admin-workspace{--bg:#f7f8f2;--paper:#fff;--ink:#20291c;--muted:#53614b;--line:#cad3bf;--accent:#3e5b13;--soft:#eef2e6;--danger:#a52f21;--success:#396018;--brand-fill:#dbff73;color-scheme:light;background:var(--bg);color:var(--ink)}
+  .experience .brand-symbol,.experience .ticker{background:var(--brand-fill);color:#172011}
+  .experience .button{background:var(--brand-fill);border-color:#92a958;color:#172011}
+  .experience .button:hover{background:#e8ffad}
+  .experience .button-arrow{background:#172011;color:var(--brand-fill)}
+  .experience .notice{background:var(--soft);color:var(--ink)}
+  .experience .footer-word{color:var(--ink)}
+  .experience .stage-fallback span{border-color:#657a44}
+  .experience .event-bottom .button{background:transparent;color:var(--accent);border-color:#74845e}
+  .experience .event-bottom .button:hover{background:var(--brand-fill);color:#172011}
+  .experience .wallet-callout{background:var(--brand-fill);color:#172011}
+  .experience .wallet-callout .button{background:#172011;border-color:#172011;color:var(--brand-fill)}
+  .experience .wallet-callout .button-arrow{background:var(--brand-fill);color:#172011}
+  .admin-workspace .admin-sidebar{background:#eef2e7}
+  .admin-workspace .site-header{background:var(--bg)}
+  .admin-workspace .brand-mark{background:var(--brand-fill);color:#172011}
+  .admin-workspace .sidebar-link:hover{color:var(--ink);background:#e4ebd9}
+  .admin-workspace .sidebar-link.current{background:#e2edcf;color:var(--accent)}
+  .admin-workspace .button,#m1-panel button,#m1-panel a.button{background:var(--brand-fill);border-color:#92a958;color:#172011}
+  .admin-workspace .button:hover,#m1-panel button:hover{background:#e8ffad;color:#172011}
+  .admin-workspace .button-quiet,#m1-panel .tabs button,#m1-panel .ghost{background:transparent;border-color:#869574;color:var(--ink)}
+  .admin-workspace .button-quiet:hover,#m1-panel .tabs button:hover,#m1-panel .ghost:hover{background:#e6eedb;color:var(--accent)}
+  .admin-workspace .button-danger,#m1-panel .danger{background:transparent;color:var(--danger);border-color:#bd8075}
+  .admin-workspace .button-danger:hover,#m1-panel .danger:hover{background:#ffebe6;color:#8c271b}
+  .admin-workspace .overview-item{background:var(--paper);border-color:var(--line)}
+  .admin-workspace .overview-item:hover{background:#eef4e5}
+  .admin-workspace .overview-item[aria-pressed=true]{border-color:#7c9558}
+  .admin-workspace .notice{background:#edf4e2;color:#36511e;border-color:#c1d1ab}
+  .admin-workspace .notice.error{background:#fff0eb;color:#912e22;border-color:#d8aca2}
+  .admin-workspace input,.admin-workspace textarea,.admin-workspace select{background:#fff;border-color:#8c9b7a;color:var(--ink)}
+  .admin-workspace input::placeholder,.admin-workspace textarea::placeholder{color:#64715b}
+  .admin-workspace .editor-label,.admin-workspace .capacity-preview{background:#edf4e2;color:#36511e}
+  .admin-workspace .capacity-preview.invalid{background:#fff0eb;color:#912e22}
+  .admin-workspace .badge.PUBLICADO,#m1-panel .b-active,#m1-panel .b-valid{background:#e4f1d5;color:#36551e}
+  .admin-workspace .badge.BORRADOR{background:#fff1d8;color:#785016}
+  .admin-workspace .badge.CANCELADO,#m1-panel .b-revoked,#m1-panel .b-deactivated,#m1-panel .b-locked{background:#fcebe5;color:#912e22}
+  #m1-panel .tabs button.active{background:#e2edcf;color:var(--accent);border-color:#7c9558}
+  #m1-panel details,#m1-panel th{background:#f1f5e9}
+  #m1-panel tbody tr:hover{background:#f1f5e9}
+  #m1-panel .badge:not(.b-active):not(.b-valid):not(.b-revoked):not(.b-deactivated):not(.b-locked){background:#e6eddc;color:#40512e}
+  #m1-panel .code-box{background:#edf4e2;border-color:#7c9558}
+  #m1-panel dialog{background:var(--paper);color:var(--ink);border-color:#7c9558;box-shadow:0 25px 80px #26351a33}
+  #m1-panel .toast{background:#e4f1d5;color:#36551e;box-shadow:0 8px 35px #26351a22}
+  #m1-panel .toast.error-bg{background:#fcebe5;border-color:#bd8075;color:#912e22}
+  #m1-panel .table-wrap{scrollbar-color:#82916e #f1f5e9}
+}
