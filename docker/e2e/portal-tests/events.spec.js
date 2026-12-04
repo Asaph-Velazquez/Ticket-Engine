@@ -182,7 +182,7 @@ test('la Wallet conserva los recursos del nuevo diseño sin conexión', async ({
   await context.setOffline(true); await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#login-submit')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(16, 17, 16)');
-  expect(await page.evaluate(async () => { const cache = await caches.open('wallet-qr-v24'); return Boolean(await cache.match('./src/js/vendor/gsap.min.js')) && Boolean(await cache.match('./src/css/experience.css')) && Boolean(await cache.match('./src/css/theme.css')); })).toBe(true);
+  expect(await page.evaluate(async () => { const cache = await caches.open('wallet-qr-v25'); return Boolean(await cache.match('./src/js/vendor/gsap.min.js')) && Boolean(await cache.match('./src/css/experience.css')) && Boolean(await cache.match('./src/css/theme.css')); })).toBe(true);
   await page.emulateMedia({ colorScheme: 'light' });
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 248, 242)');
   await expect(page.locator('#login-submit')).toBeVisible();
