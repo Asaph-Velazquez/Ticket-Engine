@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<link rel="icon" type="image/png" sizes="32x32" href="{{ asset('icons/icon-32.png') }}?v=auditorio-1"><link rel="icon" type="image/svg+xml" href="{{ asset('icons/favicon.svg') }}?v=auditorio-1"><link rel="apple-touch-icon" sizes="180x180" href="{{ asset('icons/icon-180.png') }}?v=auditorio-1">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
