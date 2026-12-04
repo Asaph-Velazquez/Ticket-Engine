@@ -189,7 +189,7 @@ const operador = r.json?.security?.jwtToken;
 if (r.status !== 200 || !operador) fail('M6 login del operador staff de M1', r.text);
 ok('M6: validar exige sesión; comprador rechazado; operador staff de M1 con sesión de puerta');
 
-r = await call(`${M6}/api/integration/m4/sync`, { method: 'POST' });
+r = await call(`${M6}/api/integration/m4/sync`, { method: 'POST', token: operador });
 if (r.json?.lastError) fail('M6 sincronización con M4', r.json);
 ok(`M6: padrón sincronizado con M4 (${r.json?.total} boletos)`);
 const qr = (win) => `${ticketId}.${win}.${b64u(createHmac('sha256', Buffer.from(ticket.skSession, 'base64url')).update(`${ticketId}|${win}`).digest())}`;
@@ -222,8 +222,8 @@ if (otroBoleto?.status !== 'ACTIVO') fail('M4: los boletos sin ingreso deben seg
 ok('M6 -> M4: el ingreso quedó registrado; la Wallet muestra USADO (los demás siguen ACTIVO)');
 
 // ---------------------------------------------------------------- 7. Aforo de M6 con el evento y las zonas de M2
-await call(`${M6}/api/integration/m2/sync`, { method: 'POST' });
-r = await call(`${M6}/api/audit/dashboard`);
+await call(`${M6}/api/integration/m2/sync`, { method: 'POST', token: operador });
+r = await call(`${M6}/api/audit/dashboard`, { token: operador });
 const occ = r.json?.occupancy;
 const zona = zonaDe[suelto.zona_id];
 const sec = occ?.sections?.find((x) => x.section === zona);

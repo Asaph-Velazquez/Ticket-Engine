@@ -61,13 +61,57 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
+  async function verifyPanelSession(authorization) {
+    const check = await authService.verifyOperatorRequest(authorization);
+    return check.valid && check.payload?.operatorId && check.payload?.jti ? check : { valid: false };
+  }
+
+  // Los datos operativos nunca son públicos, tampoco en el modo de demostración.
+  app.use(['/api/tickets', '/api/audit', '/api/integration', '/api/wallet', '/api/simulator', '/api/auth/session-status'], async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const check = await verifyPanelSession(req.headers.authorization);
+      if (!check.valid) return res.status(401).json({ ok: false, code: 'OPERATOR_SESSION_REQUIRED', error: 'Inicia sesión como personal autorizado para consultar el panel.' });
+      next();
+    } catch { res.status(503).json({ ok: false, error: 'No se pudo comprobar la sesión.' }); }
+  });
+
+  function revokeSocket(socket, reason = 'La sesión terminó.') {
+    socket.emit('auth:session_revoked', { revokedJti: socket.data.session?.jti, reason });
+    socket.disconnect(true);
+  }
+  async function emitPrivate(type, payload) {
+    await Promise.all([...io.sockets.sockets.values()].map(async (socket) => {
+      try {
+        const check = await verifyPanelSession(socket.data.authorization);
+        if (check.valid && socket.connected) socket.emit(type, payload);
+        else revokeSocket(socket);
+      } catch { revokeSocket(socket); }
+    }));
+  }
+  function notifyRevocation(evt) {
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.session?.jti === evt.revokedJti) revokeSocket(socket, evt.reason);
+    }
+  }
+  io.use(async (socket, next) => {
+    try {
+      const authorization = socket.handshake.auth?.authorization;
+      const check = await verifyPanelSession(authorization);
+      if (!check.valid) { const error = new Error('Inicia sesión para conectar el panel.'); error.data = { code: 'OPERATOR_SESSION_REQUIRED' }; return next(error); }
+      socket.data.authorization = authorization;
+      socket.data.session = check.payload;
+      next();
+    } catch { next(new Error('No se pudo comprobar la sesión.')); }
+  });
+
   const lanIp = getLocalLanIp();
 
   // Integración general: evento, zonas y aforo de la cartelera del Módulo 2 (antes que M4, para que
   // los boletos nuevos de M4 ya se ubiquen en su zona con el último evento bueno guardado).
   const m2 = startM2Sync({
     db,
-    onChange: () => io.emit('stats:updated', getAuditoriumStatsAndAuditSummary()),
+    onChange: () => void emitPrivate('stats:updated', getAuditoriumStatsAndAuditSummary()),
   });
 
   app.get('/api/integration/m2', (req, res) => res.json(m2.status()));
@@ -76,7 +120,7 @@ async function startServer() {
   // Integración general: padrón de boletos del Módulo 4 (Ticket Engine).
   const m4 = startM4Sync({
     db,
-    onChange: () => io.emit('stats:updated', getAuditoriumStatsAndAuditSummary()),
+    onChange: () => void emitPrivate('stats:updated', getAuditoriumStatsAndAuditSummary()),
   });
 
   app.get('/api/integration/m4', (req, res) => res.json(m4.status()));
@@ -88,7 +132,11 @@ async function startServer() {
   });
 
   // 1. Health & Network Info
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.headers.authorization) return res.json({ ok: true, module: 'M6' });
+    const check = await verifyPanelSession(req.headers.authorization);
+    if (!check.valid) return res.status(401).json({ ok: false, error: 'Sesión no autorizada.' });
     const pki = db.getPkiInfo();
     res.json({
       ok: true,
@@ -138,7 +186,7 @@ async function startServer() {
       }
       const syncedIds = await db.syncExternalWalletBundle({ tickets, publicKeyJwk });
       const stats = getAuditoriumStatsAndAuditSummary();
-      io.emit('stats:updated', stats);
+      void emitPrivate('stats:updated', stats);
       res.json({
         ok: true,
         syncedTickets: syncedIds,
@@ -150,7 +198,7 @@ async function startServer() {
   });
 
   // Integración general (M1): sesiones revocadas por M1 (cuenta, rol o escáner) se avisan por WebSocket
-  authService.onSessionRevoked((evt) => io.emit('auth:session_revoked', evt));
+  authService.onSessionRevoked(notifyRevocation);
 
   // Modo de autenticación: M1 (correo/contraseña de M1, rol staff|admin) o demo local (PBKDF2 + PIN)
   app.get('/api/auth/config', (req, res) => res.json(authService.config()));
@@ -182,7 +230,7 @@ async function startServer() {
 
     const { revokedSession, ...publicResult } = authResult;
     if (revokedSession?.jti) {
-      io.emit('auth:session_revoked', {
+      notifyRevocation({
         revokedJti: revokedSession.jti,
         operatorId: revokedSession.operatorId,
         newScannerId: authResult.operator.scannerId,
@@ -225,7 +273,9 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req, res) => {
+    const session = authService.verifySessionToken(req.headers.authorization);
     authService.revokeSessionToken(req.headers.authorization);
+    if (session.valid) notifyRevocation({ revokedJti: session.payload.jti });
     res.json({ ok: true, message: 'Sesión revocada criptográficamente' });
   });
 
@@ -282,7 +332,7 @@ async function startServer() {
       }
       const newTicket = await db.createTicket({ buyerName, buyerEmail, section, row, seat });
       const stats = getAuditoriumStatsAndAuditSummary();
-      io.emit('stats:updated', stats);
+      void emitPrivate('stats:updated', stats);
       res.status(201).json({ ticket: newTicket });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -297,7 +347,7 @@ async function startServer() {
       }
       clearBurstCache();
       const stats = getAuditoriumStatsAndAuditSummary();
-      io.emit('stats:updated', stats);
+      void emitPrivate('stats:updated', stats);
       res.json({ ok: true, ticket: updated });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -309,7 +359,7 @@ async function startServer() {
       await db.resetAllTickets();
       clearBurstCache();
       const stats = getAuditoriumStatsAndAuditSummary();
-      io.emit('stats:updated', stats);
+      void emitPrivate('stats:updated', stats);
       res.json({ ok: true, message: 'Todos los boletos han sido restaurados al estado ISSUED' });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -379,8 +429,8 @@ async function startServer() {
       const stats = getAuditoriumStatsAndAuditSummary();
 
       // Emitir eventos en tiempo real a todos los paneles de auditoría y apps móviles
-      io.emit('audit:new_scan', result);
-      io.emit('stats:updated', stats);
+      void emitPrivate('audit:new_scan', result);
+      void emitPrivate('stats:updated', stats);
 
       res.json(result);
     } catch (err) {
@@ -402,6 +452,13 @@ async function startServer() {
 
   io.on('connection', (socket) => {
     socket.emit('stats:updated', getAuditoriumStatsAndAuditSummary());
+    const expiresIn = Math.max(0, socket.data.session.exp * 1000 - Date.now());
+    const expiration = setTimeout(() => revokeSocket(socket), Math.min(expiresIn, 2147483647));
+    const recheck = setInterval(async () => {
+      try { if (!(await verifyPanelSession(socket.data.authorization)).valid) revokeSocket(socket); }
+      catch { revokeSocket(socket); }
+    }, 30000);
+    socket.on('disconnect', () => { clearTimeout(expiration); clearInterval(recheck); });
   });
 
   server.listen(PORT, '0.0.0.0', () => {

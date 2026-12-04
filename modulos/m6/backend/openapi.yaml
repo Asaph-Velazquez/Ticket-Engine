@@ -1,9 +1,14 @@
 openapi: 3.0.3
 info:
-  title: STC — Módulo 6: Control de Acceso en Puertas y Registro de Auditoría API
-  version: 1.1.0
+  title: 'STC — Módulo 6: Control de Acceso en Puertas y Registro de Auditoría API'
+  version: 1.2.0
   description: |
     Contrato oficial **OpenAPI 3.0.3** del **Módulo 6 (Validator App & Audit Ledger)** integrado con el **Módulo 5 (Wallet & QR Dinámico)**.
+
+    Los boletos, aforo, auditoría, simulador, exportación y sincronización requieren una sesión
+    activa de operador obtenida en `/api/auth/login`, incluso en modo demo. Responden 401 sin ella.
+    Socket.IO exige `auth: { authorization: "Bearer <jwtToken>" }` al conectar; valida la sesión
+    antes de emitir datos privados y desconecta al cerrar, revocar o expirar la sesión.
 
     ### Componentes Criptográficos del Sistema
     1. **Autenticación de Operadores (`PBKDF2-HMAC-SHA512` + `PIN 2FA` + `JWT ES256`)**: Derivación con 210,000 iteraciones y salt de 128 bits, comparación en tiempo constante (`timingSafeEqual`), candado de sesión única por dispositivo (`HTTP 409`) y token JWT firmado con `ECDSA P-256` (`secp256r1`).
@@ -16,6 +21,9 @@ servers:
     description: Servidor local (PC)
   - url: http://172.20.10.3:4000
     description: Servidor en red local / Hotspot Wi-Fi (App Móvil Expo)
+
+security:
+  - ScannerBearerAuth: []
 
 tags:
   - name: Access Validation (Módulo 6)
@@ -174,6 +182,7 @@ paths:
 
   /api/auth/login:
     post:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: Inicio de sesión del operador (cuenta de M1 o demo local) con sesión única y JWT ES256
@@ -215,6 +224,7 @@ paths:
 
   /api/auth/config:
     get:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: Modo de autenticación activo (M1 o demo local)
@@ -235,6 +245,7 @@ paths:
 
   /api/auth/device/enroll:
     post:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: Enrolar un escáner en M1 (código de un solo uso + CSR P-256)
@@ -274,6 +285,7 @@ paths:
 
   /api/auth/device/challenge:
     post:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: Reto de un solo uso (2 min) para que el escáner enrolado pruebe la posesión de su llave
@@ -294,6 +306,7 @@ paths:
 
   /api/pki/scanner-session:
     post:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: (Solo modo demo) JWT de escáner sin operador
@@ -352,6 +365,7 @@ paths:
 
   /api/pki/public-key:
     get:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
       summary: Obtener la llave pública ECDSA P-256 en formatos JWK (para Web Crypto M5) y PEM
@@ -491,9 +505,11 @@ paths:
 
   /api/health:
     get:
+      security: []
       tags:
         - PKI & Scanner Auth (Módulo 1 ➔ 6)
-      summary: Estado operativo del servidor, hora NTP, IP LAN y motor de base de datos activo
+      summary: Salud mínima pública; red, base de datos y PKI solo con sesión de operador
+      description: Sin Authorization devuelve únicamente `{ok:true,module:M6}`. Un Bearer de operador válido habilita los detalles operativos. Un token inválido devuelve 401.
       responses:
         '200':
           description: Estado del nodo validador.

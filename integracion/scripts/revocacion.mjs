@@ -52,12 +52,12 @@ const qr = () => {
 const escanear = () => call(`${M6}/api/access/validate`, { method: 'POST', token: op, body: { qrData: qr(), gateId: 'PUERTA-REV', scannerId } });
 const esperarPki = async (debeSer) => {
   for (let i = 0; i < 40; i++) {
-    await call(`${M6}/api/integration/m4/sync`, { method: 'POST' });
-    const pki = (await call(`${M6}/api/integration/m4`)).json?.pki;
+    await call(`${M6}/api/integration/m4/sync`, { method: 'POST', token: op });
+    const pki = (await call(`${M6}/api/integration/m4`, { token: op })).json?.pki;
     if (pki?.ok === debeSer) return pki;
     await sleep(1000);
   }
-  return (await call(`${M6}/api/integration/m4`)).json?.pki;
+  return (await call(`${M6}/api/integration/m4`, { token: op })).json?.pki;
 };
 
 if (FASE === 'revocar') {

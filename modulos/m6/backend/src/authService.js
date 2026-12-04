@@ -322,6 +322,7 @@ class ScannerAuthService {
       security: {
         jwtToken,
         jti: sessionRecord.jti,
+        expiresAt: new Date(sessionRecord.expiresAtSec * 1000).toISOString(),
         singleDeviceLockActive: true,
         tokenType: 'Bearer',
         signatureAlgorithm: 'ES256 (ECDSA secp256r1 / NIST P-256)',
@@ -596,6 +597,7 @@ class ScannerAuthService {
       security: {
         jwtToken,
         jti: sessionRecord.jti,
+        expiresAt: new Date(sessionRecord.expiresAtSec * 1000).toISOString(),
         singleDeviceLockActive: true,
         tokenType: 'Bearer',
         signatureAlgorithm: 'ES256 (ECDSA secp256r1 / NIST P-256)',

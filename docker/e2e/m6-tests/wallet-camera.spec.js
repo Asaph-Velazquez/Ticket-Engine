@@ -1,46 +1,10 @@
-import { test, expect } from '@playwright/test';
-import { randomUUID, webcrypto } from 'node:crypto';
+import { test, expect } from './operator-fixture.js';
+import { randomUUID } from 'node:crypto';
+import { camera, purchase } from './helpers.mjs';
 import { readFileSync } from 'node:fs';
 
-// Cámara sintética que entrega imágenes reales a video/canvas/jsQR: no se simula el decodificador.
-async function camera(page, { error = null, pending = false } = {}) {
-  await page.addInitScript(({ error, pending }) => {
-    const stats = window.cameraStats = { requests: [], stopped: 0 };
-    let image = null;
-    window.setCameraImage = async (dataUrl) => {
-      image = await new Promise((resolve, reject) => {
-        const next = new Image(); next.onload = () => resolve(next); next.onerror = reject; next.src = dataUrl;
-      });
-    };
-    const acquire = (constraints) => {
-      const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
-      const ctx = canvas.getContext('2d');
-      const draw = () => {
-        ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 640, 480);
-        if (image) { ctx.imageSmoothingEnabled = false; ctx.drawImage(image, 150, 70, 340, 340); }
-      };
-      draw(); const interval = setInterval(draw, 80); const stream = canvas.captureStream(12);
-      const track = stream.getVideoTracks()[0]; const stop = track.stop.bind(track);
-      track.stop = () => { stats.stopped++; clearInterval(interval); stop(); };
-      track.getSettings = () => ({ deviceId: constraints.video.deviceId?.exact || 'camera-back' });
-      window.disconnectCamera = () => track.dispatchEvent(new Event('ended'));
-      return stream;
-    };
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async (constraints) => {
-      stats.requests.push(constraints);
-      if (error) throw new DOMException('Prueba de cámara', error);
-      if (pending) return new Promise((resolve) => { window.resolveCamera = () => resolve(acquire(constraints)); });
-      return acquire(constraints);
-    } });
-    Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: async () => [
-      { kind: 'videoinput', deviceId: 'camera-back', label: 'Cámara trasera' },
-      { kind: 'videoinput', deviceId: 'camera-front', label: 'Cámara frontal' },
-    ] });
-  }, { error, pending });
-}
-
 async function mockOperator(page, { loggedIn = true } = {}) {
-  await page.route('**/socket.io/socket.io.js', (route) => route.fulfill({ contentType: 'application/javascript', body: 'window.io=()=>({on(){}});' }));
+  await page.route('**/socket.io/socket.io.js', (route) => route.fulfill({ contentType: 'application/javascript', body: 'window.m6SocketHandlers={};window.io=()=>({on(type,handler){window.m6SocketHandlers[type]=handler;}});' }));
   await page.route('**/api/auth/config', (route) => route.fulfill({ json: {
     identityProvider: 'M1', operatorSessionRequired: true, pinRequired: false, deviceRequired: false,
   } }));
@@ -65,8 +29,18 @@ async function pointAt(page, png) {
 test('exige sesión antes de solicitar la cámara', async ({ page }) => {
   await mockOperator(page, { loggedIn: false }); await camera(page); await page.goto('/');
   await expect(page.locator('#opBar')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Activar cámara', exact: true })).toBeDisabled();
+  await expect(page.locator('#protectedPanel')).toBeHidden();
+  await expect(page.locator('#protectedPanel')).toHaveAttribute('inert', '');
+  await expect(page.locator('#cameraStart')).toBeDisabled();
   expect(await page.evaluate(() => cameraStats.requests.length)).toBe(0);
+});
+
+test('una lectura de otra puerta no cambia la autorización mostrada por este lector', async ({ page }) => {
+  await mockOperator(page); await page.goto('/');
+  await expect(page.locator('#bannerTitle')).toHaveText('Esperando lectura');
+  await page.evaluate(() => window.m6SocketHandlers['audit:new_scan']?.({ status: 'VALID', title: 'ACCESO VÁLIDO', message: 'Otra puerta', ticket: { seat: '1' } }));
+  await expect(page.locator('#bannerTitle')).toHaveText('Esperando lectura');
+  await expect(page.locator('#bannerMsg')).toContainText('Activa la cámara');
 });
 
 for (const mode of ['insecure', 'unsupported']) test(`explica un navegador ${mode}`, async ({ page }) => {
@@ -152,6 +126,45 @@ test('cambia de cámara y libera el dispositivo al salir del lector', async ({ p
   expect(await page.locator('#cameraVideo').evaluate((video) => video.srcObject)).toBeNull();
 });
 
+const availableCameras = [
+  { kind: 'videoinput', deviceId: 'camera-back', label: 'Cámara trasera' },
+  { kind: 'videoinput', deviceId: 'camera-front', label: 'Cámara frontal' },
+  { kind: 'videoinput', deviceId: 'camera-usb', label: 'Webcam USB' },
+];
+test('permite detectar y elegir una webcam externa antes de iniciar la vista de cámara', async ({ page }) => {
+  await mockOperator(page); await camera(page, { devices: availableCameras }); await page.goto('/');
+  await page.locator('#cameraRefresh').click();
+  await expect(page.locator('#cameraInfo')).toContainText('3 cámara(s)');
+  await expect(page.locator('#cameraViewport')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => cameraStats.stopped)).toBe(1);
+  await page.locator('#cameraSelect').selectOption('camera-usb');
+  await page.locator('#cameraStart').click();
+  expect(await page.evaluate(() => cameraStats.requests.at(-1).video.deviceId.exact)).toBe('camera-usb');
+  await page.screenshot({ path: '/results/m6-camera-selection-web.png', fullPage: true });
+});
+test('actualiza las cámaras conectadas y detiene la que se desconecta', async ({ page }) => {
+  await mockOperator(page); await camera(page); await page.goto('/'); await page.locator('#cameraStart').click();
+  await page.evaluate((devices) => window.setCameraDevices(devices), availableCameras);
+  await expect(page.locator('#cameraSelect option[value="camera-usb"]')).toHaveText('Webcam USB');
+  await page.locator('#cameraSelect').selectOption('camera-usb');
+  await expect(page.locator('#cameraViewport')).toBeVisible();
+  await page.evaluate((devices) => window.setCameraDevices(devices.slice(0, 2)), availableCameras);
+  await expect(page.locator('#cameraViewport')).toBeHidden();
+  await expect(page.locator('#cameraStatus')).toContainText('desconectó');
+});
+test('cambiar de cámara conserva la pausa después de validar un boleto', async ({ page, request }) => {
+  const qr = await qrExample(request); let calls = 0;
+  await mockOperator(page); await camera(page);
+  await page.route('**/api/access/validate', (route) => { calls++; return route.fulfill({ json: { status: calls === 1 ? 'VALID' : 'ALREADY_USED' } }); });
+  await page.goto('/'); await page.locator('#cameraStart').click(); await pointAt(page, qr.qrDataUrl);
+  await expect(page.locator('#bannerTitle')).toHaveText('Adelante');
+  await page.locator('#cameraSelect').selectOption('camera-front');
+  await expect(page.locator('#cameraStatus')).toContainText('Pulsa «Escanear siguiente»');
+  await page.waitForTimeout(500); expect(calls).toBe(1);
+  await page.locator('#cameraNext').click();
+  await expect(page.locator('#bannerTitle')).toHaveText('Este boleto ya entró');
+});
+
 test('cierra la cámara al cerrar la sesión de operador', async ({ page }) => {
   await mockOperator(page); await camera(page); await page.goto('/'); await page.locator('#cameraStart').click();
   await expect(page.locator('#cameraViewport')).toBeVisible();
@@ -194,41 +207,24 @@ test('lector adaptable a pantalla de teléfono', async ({ page }) => {
   await page.screenshot({ path: '/results/m6-camera-mobile.png', fullPage: true });
 });
 
-// Compra un asiento con la pasarela simulada, sin secretos en el informe ni en capturas.
-async function purchase(request, eventId) {
-  const gateway = 'http://gateway:8080';
-  const email = `camera-${randomUUID().slice(0, 8)}@example.com`; const password = `Camara-${randomUUID()}-Segura`;
-  const call = async (path, { token, body } = {}) => {
-    const res = body === undefined ? await request.get(gateway + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      : await request.post(gateway + path, { headers: token ? { Authorization: `Bearer ${token}` } : {}, data: body });
-    expect(res.ok()).toBe(true); return res.json();
-  };
-  await call('/auth/register', { body: { email, password, nombre: 'Prueba cámara' } });
-  const token = (await call('/auth/login', { body: { email, password } })).access_token;
-  if (!eventId) {
-    const dashboard = await (await request.get('/api/audit/dashboard')).json();
-    eventId = dashboard.accessControl?.event?.id || dashboard.event.id;
-  }
-  const detail = await call(`/api/eventos/${eventId}`);
-  const seat = detail.asientos.find((a) => a.estado === 'DISPONIBLE'); expect(seat).toBeTruthy();
-  const reservation = (await call('/api/pagos/asientos/reservar', { token, body: { seatId: seat.id, eventId } })).reservation;
-  const session = (await call('/api/pagos/sesion', { token, body: { reservationId: reservation.reservationId } })).session;
-  const subtle = webcrypto.subtle; const client = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-  const server = await subtle.importKey('spki', Buffer.from(session.serverPublicKey, 'base64'), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
-  const shared = await subtle.deriveBits({ name: 'ECDH', public: server }, client.privateKey, 256);
-  const hkdf = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
-  const aes = await subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: Buffer.from(session.salt, 'base64'), info: new TextEncoder().encode(session.hkdfInfo) }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-  const iv = webcrypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv }, aes, new TextEncoder().encode(JSON.stringify({
-    buyerName: 'Prueba cámara', buyerPhone: '5512345678', buyerEmail: email, reservationId: reservation.reservationId, clientTimestamp: new Date().toISOString(),
-  })));
-  const payment = await call('/api/pagos/intentos', { token, body: {
-    sessionId: session.sessionId, clientPublicKey: Buffer.from(await subtle.exportKey('spki', client.publicKey)).toString('base64'), iv: Buffer.from(iv).toString('base64'), ciphertext: Buffer.from(ciphertext).toString('base64'),
-  } }); expect(payment.gateway).toBe('simulado');
-  const confirmed = await call('/api/pagos/simulado/confirmar', { token, body: { paymentId: payment.paymentId, outcome: 'succeeded' } });
-  expect(confirmed.allIssued, JSON.stringify(confirmed.tickets.map(({ httpStatus, error }) => ({ httpStatus, error })))).toBe(true);
-  return { email, password, token, ticketId: confirmed.tickets[0].ticketId };
-}
+test('M6 comparte tipografía y tema con el auditorio en lector, aforo y registro', async ({ page }) => {
+  await mockOperator(page); await camera(page); await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/'); await page.evaluate(() => document.fonts.ready);
+  expect(await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(16, 19, 16)');
+  expect(await page.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Space');
+  await expect(page.locator('#cameraPlaceholder')).toBeVisible();
+  await page.screenshot({ path: '/results/m6-operator-desktop.png', fullPage: true });
+  await page.getByRole('tab', { name: 'Aforo', exact: true }).click();
+  expect(await page.locator('.event-stat').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(25, 30, 22)');
+  await page.screenshot({ path: '/results/m6-operator-capacity.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: 'Registro', exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('tab', { name: 'Lector', exact: true }).click(); await page.locator('#cameraStart').click();
+  await expect(page.locator('#cameraPlaceholder')).toBeHidden();
+  expect(await page.locator('.camera-target').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+  await page.screenshot({ path: '/results/m6-operator-mobile.png', fullPage: true });
+});
 
 test('Wallet real → imagen del QR → cámara → M6 → Wallet USADO y reingreso rechazado', async ({ page, request, context }) => {
   const buyer = await purchase(request);
