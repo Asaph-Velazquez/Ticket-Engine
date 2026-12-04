@@ -1,5 +1,9 @@
 # Desarrollo y operación en Docker
 
+Esta guía describe **M4 por separado**, usando `docker-compose.yml`. El arranque predeterminado
+de `run.ps1` / `run.sh` levanta M1–M6; usa `-SoloM4` / `--solo-m4` para este modo. El despliegue
+completo, sus credenciales y redes se documentan en [integración general](integracion-general.md).
+
 Responsables: Christopher Dominguez (QA/DevOps) y Saul Asaph (arquitectura).
 
 ## Entorno

@@ -1,327 +1,179 @@
-# Módulo 6: Control de Acceso en Puertas (Validator App) y Registro de Auditoría
+# M6 · Control de acceso, lector QR y auditoría
 
-Implementación del **Módulo 6** con **Backend en Node.js** y **App Móvil en Expo (React Native)**,
-con la identidad visual del Auditorio: fondo oscuro, acento lima, Space Grotesk y DM Sans.
-El lector recibe los QR dinámicos de la Wallet del **Módulo 5** (`ticketId.ventana.mac`).
+Backend Node.js y clientes web/Expo para personal de puerta del sistema Auditorio. Lee el QR
+que el comprador muestra en la Wallet M5, verifica el boleto firmado por M4, comprueba el evento
+operativo y registra el ingreso. Referencia de integración: 3 de diciembre de 2026.
 
-La app móvil se centra en la sesión del operador, el evento autorizado, la cámara y el resultado.
-Incluye linterna, cambio de cámara, pausa entre clientes, estados de conexión y permisos, y aforo
-y actividad recientes. No precarga credenciales ni incluye una Wallet de demostración.
-Consulta las [instrucciones de Expo Go y verificación](mobile-validator/README.md).
+Consulta el [README general](../../README.md), la [arquitectura integrada](../../docs/integracion-general.md),
+el [contrato OpenAPI M6](backend/openapi.yaml) y la [guía Expo](mobile-validator/README.md).
 
-## Panel privado y movimiento
+## Arranque y credenciales
 
-En `http://localhost:4000` solo se muestra el acceso hasta verificar una sesión de personal o
-administración. El lector, el evento, el aforo, los boletos, el registro y los datos de conexión
-están ocultos y fuera de la navegación por teclado antes del login. La cámara requiere una acción
-del operador después de entrar. Al cerrar, revocar o expirar la sesión se ocultan y limpian los
-datos, se detiene la cámara, se cancela la carga pendiente y se desconecta el canal en tiempo real.
+Desde la raíz de Ticket-Engine inicia `.\run.ps1` o `./run.sh`. Se levantan M6 y su PostgreSQL,
+M1 para identidad/PKI, M2 para programación/aforo y M4 para el padrón de boletos. Herramientas y
+pruebas se ejecutan dentro de Docker, sin instalar Node en el host.
 
-Los endpoints `/api/tickets/*`, `/api/audit/*`, `/api/integration/*`, `/api/wallet/*`,
-`/api/simulator/*` y `/api/auth/session-status/*` exigen `Authorization: Bearer <jwtToken>` de
-un operador activo, también en demo. Sin sesión responden 401. `/api/health` público solo devuelve
-`{ok:true,module:"M6"}`; los detalles de red, base de datos y PKI requieren ese Bearer.
-La llave pública PKI y la configuración necesaria para iniciar sesión siguen siendo públicas.
-Socket.IO recibe `auth: { authorization: "Bearer <jwtToken>" }` y comprueba la sesión al conectar
-y antes de enviar datos; corta la conexión al revocar o expirar el token. Expo utiliza el mismo acceso.
+Abre [localhost:4000](http://localhost:4000/). Usa una cuenta M1 `staff` o `admin`, la puerta y el
+identificador del lector. El script principal prepara `puerta.demo@example.com`; contraseña
+local en `.secrets/sistema/demo-puerta-password`. No hay credenciales precargadas en el cliente.
+Una cuenta `buyer` no puede validar entradas. La consola M4 tiene un token diferente.
 
-Iconos SVG locales acompañan las pestañas y acciones. Las entradas del panel, el cambio de pestaña,
-los resultados y las filas tienen transiciones breves, con movimiento reducido dinámico y sin nuevas
-dependencias. Las pruebas Docker cubren privacidad HTTP/WebSocket, restauración inválida, cierre
-con respuesta tardía, revocación, móvil y QR real: 31/31 recorridos Playwright y smoke de 20/20 pasos.
+La interfaz mantiene Space Grotesk, DM Sans, acento lima, iconos compartidos y transiciones.
+Web sigue el tema del navegador; Expo el del dispositivo. Ambos respetan movimiento reducido,
+con QR negro sobre blanco y colores/textos de resultado legibles en ambos temas.
 
----
+## Operar la puerta
 
-## Control de evento en la puerta (sistema integrado)
+1. Inicia sesión y comprueba el **evento autorizado** del panel.
+2. Elige una cámara y pulsa **Activar cámara**; acepta el permiso del dispositivo.
+3. El cliente abre su boleto en **Mi Wallet** y muestra el QR dinámico.
+4. Encuadra el QR. Solo **Adelante / `VALID`** autoriza el paso.
+5. Revisa cualquier rechazo y pulsa **Escanear siguiente** para atender otra persona.
 
-Con `M2_BASE_URL` configurada, la validación usa el mismo evento de M2 que el aforo:
-`M2_EVENTO_ID` si está definido, o el próximo evento publicado que selecciona `m2Sync`.
-Todas las puertas de esta instancia comparten ese evento operativo. El teléfono no puede elegir
-otro evento enviando un `eventId` en la petición.
+La cámara se pausa al mostrar el resultado, se libera al cambiar de cámara y se apaga al cerrar
+sesión o pasar a segundo plano. Si una petición se interrumpe, el cliente muestra **Lectura sin
+confirmar** y no autoriza ni reintenta automáticamente un ingreso.
 
-Después de verificar firma, HMAC y ventana del QR, M6 compara el ID firmado del boleto con el ID
-autorizado por el servidor y con el padrón de M4, antes de la transición `ISSUED → USED`.
+Web y Expo web enumeran las cámaras autorizadas, incluidas USB, por `deviceId` exacto y actualizan
+la lista al conectar/desconectar. Un dispositivo retirado no se reemplaza silenciosamente.
+En iOS se pueden elegir las lentes que expone Expo Camera; en Android esa API permite
+frontal/trasera, sin inventario de todos los sensores. La [guía móvil](mobile-validator/README.md)
+detalla permisos, linterna y selección por plataforma.
 
-- `WRONG_EVENT`: **«Este boleto es para otro evento»**. No registra ingreso en M4, no modifica el
-  boleto ni incrementa el aforo. El intento sí se registra en la cadena de auditoría.
-- `EVENT_UNAVAILABLE`: no hay un evento publicado de M2 disponible para la puerta. Se rechaza el
-  acceso; el evento de demostración no sirve de respaldo para autorizar entradas.
-- Un boleto del evento correcto mantiene `VALID` y la protección `ALREADY_USED`.
+La cámara web necesita HTTPS fuera de `localhost`. Para Expo nativo, publica M6 en la LAN y
+arranca Metro en Docker; teléfono y PC deben compartir red. Exponer M6 por LAN no publica el
+gateway ni habilita Wallet por HTTP en un móvil.
 
-La caché de ráfagas incluye el evento autorizado para no reutilizar un `VALID` cuando cambia la
-programación. Web y Expo muestran el evento de la puerta y distinguen estos rechazos de un boleto
-falso. El dashboard expone `accessControl` y los contadores `wrongEventBlocked` y
-`eventUnavailableBlocked`. Los nuevos estados están incluidos en `backend/openapi.yaml`.
-Sin integración M2 se conserva el modo de demostración independiente para las pruebas originales.
+## Sesión privada y protección de datos
 
-Pruebas aisladas, dentro de Docker:
+Antes del login solo se muestra el acceso y se consulta conectividad/configuración de autenticación.
+No se consultan boletos, evento, aforo, auditoría ni Socket.IO privado. El contenido operativo queda
+oculto y fuera del teclado. Una sesión web guardada se valida con `/api/auth/me` antes de abrirlo.
+
+M6 valida las credenciales en M1 y el rol `staff/admin`, emite su propio JWT ES256 de operador
+(hasta 8 horas), limita a una sesión por operador y revalida periódicamente la cuenta. Si ya hay
+sesión en otro lector, se informa el conflicto; la liberación explícita revoca la anterior.
+El logout, vencimiento o revocación limpian datos, apagan cámara, cancelan peticiones y descartan
+respuestas tardías. Web guarda la sesión por pestaña; Expo mantiene el token en memoria.
+
+Requieren `Authorization: Bearer <jwtToken M6>` de operador activo:
+
+- `/api/tickets/*`, `/api/audit/*`, `/api/integration/*`.
+- `/api/wallet/*`, `/api/simulator/*`, `/api/auth/session-status/*`.
+- `/api/access/validate` en el perfil integrado con M1.
+
+El health público devuelve solo `{ok:true,module:"M6"}`. Los detalles requieren sesión.
+Socket.IO exige `auth: {authorization:"Bearer <jwtToken M6>"}`, verifica la sesión al conectar y
+antes de emitir datos y desconecta sesiones inválidas. Otras puertas actualizan estadísticas;
+su lectura no aparece como autorización local de este escáner.
+
+## Evento autorizado
+
+El servidor usa `M2_EVENTO_ID` si se configura en el contenedor o el próximo evento publicado
+seleccionado por `m2Sync`. Es el mismo evento del aforo y lo comparten todas las puertas de una
+instancia. El cliente no puede sustituirlo enviando `eventId` en una petición.
+
+M6 compara el evento firmado en el JWS con el padrón de M4 y el evento operativo antes de cambiar
+`ISSUED → USED`. La caché de ráfagas también se separa por evento.
+
+| Estado | Significado |
+|---|---|
+| `VALID` | Autorizado y consumido por este ingreso |
+| `ALREADY_USED` | Ya ingresó; no volver a autorizar |
+| `REPLAY` | QR fuera de la ventana temporal |
+| `FAKE` | Firma, datos, clave o autenticidad inválidos |
+| `WRONG_EVENT` | «Este boleto es para otro evento» |
+| `EVENT_UNAVAILABLE` | Sin evento operativo disponible para autorizar |
+
+`WRONG_EVENT` y `EVENT_UNAVAILABLE` auditan el intento, pero no consumen el boleto, no incrementan
+aforo y no informan entrada a M4. No se usa un evento demo como respaldo si la integración M2
+carece de evento. Ante una caída temporal de M2 se conserva el último dato bueno, por lo que un
+cambio reciente de programación puede seguir pendiente de sincronización.
+
+El Compose actual no importa `M2_EVENTO_ID` automáticamente desde `.env`; la
+[guía de configuración](../../docs/integracion-general.md) muestra el override para fijarlo.
+
+## Contrato del QR y firma
+
+La Wallet codifica tres segmentos separados por punto:
+
+```text
+ventana = floor(Date.now() / 15000)
+mac = base64url(HMAC-SHA256(base64urlDecode(skSession), UTF8(ticketId + "|" + ventana)))
+textoQR = ticketId + "." + ventana + "." + mac
+```
+
+La ventana dura 15 s y M6 admite ±1 ventana. `ticketId` no contiene puntos; clave y MAC usan
+base64url sin relleno. `skSession` no aparece en el QR ni en endpoints públicos.
+M4 la deriva con su secreto maestro y la entrega a M6 por el padrón privado; no existe una tabla
+SQL compartida entre M4 y M6 de la que el lector pueda leer la llave directamente.
+
+El boleto integrado contiene el **JWS ES256 compacto de M4**. M6 verifica `header.payload`,
+claims y correspondencia con el boleto, además del certificado `event-signing`, cadena de M1,
+raíz fijada, vigencia y CRL. No se vuelve a firmar el padrón importado con la llave demo de M6.
+El formato original de firma P1363 sobre `{date,event,seat,ticketId,titular}` y el `QrEnvelope`
+se conservan para pruebas aisladas; no sustituyen el contrato JWS integrado.
+
+## Datos, sincronización y auditoría
+
+M6 sincroniza el padrón M4 cada 10 s usando `.secrets/validator-token`. Guarda los boletos,
+JWS, claves QR y metadatos necesarios en su propio PostgreSQL `stc_modulo6`, servicio `m6-db`.
+Las tablas principales son `events`, `pki_keys`, `tickets` y `audit_ledger`; el volumen es
+`m6_pgdata`, con almacén auxiliar en `m6_data`. Ver [diagrama relacional](../../docs/diagrama-relacional.md).
+
+El evento, zonas, capacidad y vendidos vienen de M2 cada 30 s. El aforo de entradas lo lleva M6;
+capacidad, vendidos, apartados y personas dentro son métricas diferentes.
+
+Un `UPDATE` condicionado a `status='ISSUED'` consume atómicamente el boleto en la misma base.
+Cada intento se añade a una cadena SHA-256 con `prevHash`/`blockHash`. Tras `VALID`, M6 informa
+`POST /api/validator/tickets/{ticketId}/entries` a M4 en segundo plano con reintentos; el registro
+es idempotente y la Wallet devuelve `USADO` al sincronizar. La convergencia periódica no garantiza
+exclusión instantánea entre instancias M6 con bases independientes.
+
+El servidor usa el reloj del host; el repositorio no configura NTP. Ni la exportación móvil ni
+una firma verificada localmente garantizan autorización offline. Se necesita conexión al backend
+para confirmar el consumo y presentar un resultado de ingreso.
+
+## APIs operativas
+
+| Método y ruta M6 | Uso |
+|---|---|
+| `GET /api/auth/config` | Modo de acceso, antes de iniciar sesión |
+| `POST /api/auth/login` | Credenciales M1 + `gateId` / `scannerId` → sesión M6 |
+| `GET /api/auth/me` | Comprobar la sesión actual |
+| `POST /api/auth/logout` | Cerrar/revocar sesión |
+| `POST /api/access/validate` | `{qrData,gateId,scannerId}`, con Bearer M6 |
+| `GET /api/audit/dashboard` | Evento, aforo y resumen, con Bearer M6 |
+| `GET /api/audit/verify-chain` | Verificar la cadena de auditoría, con Bearer M6 |
+| `GET /api/integration/m4`, `POST /api/integration/m4/sync` | Estado/sincronización privada |
+| `GET /api/openapi.yaml` | [Contrato OpenAPI](backend/openapi.yaml) público |
+
+El login de este perfil usa M1; el PIN y PBKDF2 del modo demo independiente no son requisitos de
+las cuentas integradas. El JWT que envía el lector en validación es el de **M6**, no el access
+JWT del comprador ni el token de servicio de M4.
+
+## Escáner certificado y Expo
+
+`M6_REQUIRE_DEVICE=false` permite el login M1 sin certificado del dispositivo. Con `true`, el
+panel web requiere un código generado por el administrador M1, enrola una llave P-256 no
+extraíble en IndexedDB y firma un reto para demostrar posesión. El certificado se verifica con
+cadena y CRL. La app Expo todavía no implementa ese enrolamiento y no simula su cumplimiento.
+
+El símbolo `a↗`, temas y fuentes se incluyen en la app. Un binario anterior requiere compilarse
+otra vez para incorporar iconos/configuración nativa; el icono de Expo Go no es el de una app
+instalada. Metro, lint, tipos, pruebas y exportación se ejecutan en Docker según la
+[guía Expo](mobile-validator/README.md).
+
+## Pruebas y estado
+
+Los comandos de Playwright, smoke, pruebas Expo y evidencias están en
+[verificación de integración](../../docs/verificacion-integracion.md). Las regresiones incluyen
+sesión privada, cámara, permisos, segundo plano, evento incorrecto, QR real de Wallet, anti-reingreso,
+PKI y tema. El control de evento tiene su prueba aislada:
 
 ```powershell
 docker run --rm -v "${PWD}/modulos/m6/backend:/work:ro" --workdir /work boletera-m6-validator:dev node --test test_event_access.js
 ```
 
-La suite de navegador en `docker/e2e/m6-tests/wallet-camera.spec.js` incluye compras de dos eventos,
-lectura de los QR reales de Wallet, rechazo del evento incorrecto sin consumirlo, auditoría y aforo.
-
----
-
-## 📦 Contrato Oficial del QR Dinámico y Boleto (Módulos 4 y 5 ➔ Módulo 6)
-
-### 1. Texto Exacto Codificado en el QR Dinámico (`ticketId.ventana.mac`)
-
-La **Wallet (Módulo 5)** codifica en el código QR una cadena compacta de texto plano con **3 segmentos separados por punto literal (`.`)**, que rota cada **15 segundos**:
-
-```text
-BOL-001.119674540.9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0
-```
-
-| Segmento | Tipo | Origen | Regla de Construcción |
-| :--- | :--- | :--- | :--- |
-| **`ticketId`** | `string` | Módulo 4 | Identificador único del boleto sin puntos `.` (ej. `BOL-001` o `TKT-2026-0001`). |
-| **`ventana`** | `integer` | Módulo 5 | Escalón temporal decimal de 15s: `Math.floor(Date.now() / 15000)`. |
-| **`mac`** | `Base64URL` | Módulo 5 | `Base64URL(HMAC-SHA256(SK_session, UTF-8(ticketId + "|" + ventana)))` sin relleno `=`. |
-
-> **Compatibilidad Dual**: El validador de Módulo 6 ([`parseQrInput`](file:///c:/Users/chang/OneDrive/Documentos/STC/Proyecto/backend/src/validatorService.js#L114-L165)) acepta de forma nativa `ticketId.ventana.mac` como formato principal y mantiene soporte retrocompatible para contenedores JSON `QrEnvelope`.
-
----
-
-### 2. Estructura JSON de la Wallet y Firma Digital ECDSA (`P-256` / `IEEE P1363`)
-
-El Módulo 6 expone y sincroniza la estructura exacta utilizada por la Wallet del Módulo 5 en `GET /api/wallet/export` y `POST /api/wallet/sync`:
-
-```json
-{
-  "tickets": [
-    {
-      "ticketId": "BOL-001",
-      "event": "Concierto Magistral Cripto-Sinfónico 2026",
-      "date": "15/11/2026",
-      "seat": "A12",
-      "titular": "Usuario de prueba (Módulo 5)",
-      "status": "ACTIVO",
-      "skSession": "CLAVE_256_BITS_EN_BASE64URL",
-      "signatureECDSA": "FIRMA_64_BYTES_IEEE_P1363_EN_BASE64URL"
-    }
-  ],
-  "publicKeyJwk": {
-    "kty": "EC",
-    "crv": "P-256",
-    "x": "COORDENADA_X_BASE64URL",
-    "y": "COORDENADA_Y_BASE64URL"
-  }
-}
-```
-
-#### Reglas Criptográficas Compartidas (`cripto.js` en M5 ↔ `cryptoEngine.js` en M6)
-1. **Canonización (`canonicalize`)**: Se ordenan alfabéticamente las llaves con `Object.keys(obj).sort()` firmando **únicamente los campos inmutables del boleto**: `{ date, event, seat, ticketId, titular }` (excluyendo `skSession`, `signatureECDSA` y `status`).
-2. **Formato de Firma ECDSA**: Curva **`P-256` (`secp256r1`)** con **`SHA-256`** en codificación **`IEEE P1363`** (`r || s`, 64 bytes en `Base64URL` sin `=`), 100% compatible entre `crypto.subtle` (navegador) y `crypto` (`dsaEncoding: 'ieee-p1363'` en Node.js).
-3. **Cálculo de MAC cada 15s**:
-   - En el mensaje autenticado el separador es **barra vertical (`|`)**: `` `${ticketId}|${ventana}` ``.
-   - En el texto del QR el separador es **punto (`.`)**: `` `${ticketId}.${ventana}.${mac}` ``.
-
----
-
-## 🤝 Respuestas Oficiales del Módulo 6 a las Preguntas del Equipo de Módulo 5
-
-Esta sección responde punto por punto al documento **`CONTRATO PROVISIONAL DE QR DINÁMICO — MÓDULO 5 HACIA MÓDULO 6`**:
-
-### 1. ¿El Módulo 6 acepta tal cual `ticketId.ventana.mac` y la tolerancia `±1` ventana?
-- **Sí, confirmado al 100%**. El validador de Módulo 6 procesa directamente la cadena de texto `ticketId.ventana.mac` (exigiendo exactamente 3 componentes separados por `.`), mensaje UTF-8 `ticketId|ventana`, clave y MAC en `Base64URL` sin relleno `=`, `QR_WINDOW_MS = 15000` y **tolerancia definitiva de `±1` ventana** (`Math.abs(ventanaActual - ventanaRecibida) <= 1`).
-- **Restricción acordada**: El `ticketId` emitido por M4 debe coincidir con `^[A-Za-z0-9_-]+$` (nunca contener puntos `.`).
-
-### 2. ¿Cómo obtiene el Módulo 6 de manera segura la `SK_session` asociada al `ticketId`?
-- `SK_session` **jamás se incluye en el QR ni se expone en endpoints públicos**.
-- **Flujo M4 ➔ BD ➔ M6**: Cuando el **Módulo 4 (Ticket Engine)** emite un boleto tras confirmar el pago, almacena el registro del boleto (`ticketId`, payload canónico, `signatureECDSA` y `SK_session` de 256 bits) en la base de datos transaccional compartida (**PostgreSQL / MySQL**) o lo sincroniza con M6 mediante canal interno autenticado.
-- Cuando la cámara en puerta lee `ticketId.ventana.mac`, el backend de M6 recupera internamente `SK_session` por `ticketId` para recalcular `HMAC-SHA256` y compararlo con `crypto.timingSafeEqual`.
-- *(Para pruebas de integración directa con el prototipo local de M5, habilitamos `GET /api/wallet/export` y `POST /api/wallet/sync`)*.
-
-### 3. ¿Cómo comprueba el Módulo 6 que el boleto es auténtico, está activo y no fue cancelado?
-En cada escaneo (`POST /api/access/validate`), M6 ejecuta en sub-segundo (~`0.8 ms`):
-1. **Existencia y vigencia administrativa**: Busca `ticketId` en la base de datos y verifica que no esté en estado `REVOKED` / `CANCELADO`.
-2. **Autenticidad criptográfica (`ECDSA P-256`)**: Reconstruye el JSON canónico de los campos inmutables del boleto y ejecuta `Verify_PK_event(SHA-256(canonical(boleto)), signatureECDSA)` en formato `IEEE P1363` contra la llave pública de la PKI (`PK_event`). Si el registro fue alterado en almacenamiento o la firma no corresponde a la CA del evento, responde `FAKE`.
-
-### 4. ¿Cómo impide utilizar el mismo boleto más de una vez y cómo maneja escaneos simultáneos?
-- **Control Anti-Passback Atómico**: La transición de entrada en PostgreSQL/MySQL se ejecuta con una sentencia atómica condicional a nivel de fila ([`markTicketUsedAtomic`](file:///c:/Users/chang/OneDrive/Documentos/STC/Proyecto/backend/src/db.js#L502-L545)):
-  ```sql
-  UPDATE tickets
-  SET status = 'USED', used_at = $2, used_gate = $3, last_totp_step = $4
-  WHERE ticket_id = $1 AND status = 'ISSUED'
-  RETURNING ticket_id;
-  ```
-- Si dos torniquetes escanean el mismo QR exactamente en el mismo milisegundo, el bloqueo de fila del motor SQL garantiza que **solo una petición obtenga `1 fila afectada` (`VALID`)**, mientras que la segunda obtiene `0 filas afectadas` y devuelve inmediatamente **`ALREADY_USED`** indicando la puerta y hora exacta del primer acceso.
-- Además, cada lectura (válida o rechazada) queda sellada en el **Libro Mayor de Auditoría (`audit_ledger`)** mediante una cadena inmutable de hashes **`SHA-256` (`Hash-Chain`)**.
-
-### 5. ¿Cómo sincroniza los relojes y cómo valida el acceso si falla la conexión?
-- **Sincronización temporal**: El servidor de M6 sincroniza su reloj mediante **NTP** y expone `serverTime` en `GET /api/health`. La ventana de `15s` con tolerancia `±1` absorbe desfases de hasta `±15–30s` en los teléfonos de los asistentes.
-- **Operación ante fallos de Internet externo**: Los lectores móviles (App Expo) y el servidor de M6 operan dentro de la **red local (LAN Wi-Fi) del auditorio**, por lo que una caída del proveedor de Internet externo no detiene los torniquetes. Adicionalmente, M6 cuenta con espejo transaccional local sincronizado en caso de interrupción temporal del motor SQL, y la llave pública `publicKeyJwk` es cacheable para verificación offline de firma ECDSA.
-
-### 6. Especificación de la API de Validación del Módulo 6
-*(Nota: La Wallet de M5 solo renderiza el QR en pantalla; quien consume esta API es la App Escáner del Módulo 6)*:
-
-- **Llave Pública PKI (JWK y PEM)**: `GET /api/pki/public-key`
-- **Login de Operador de Torniquete**: `POST /api/auth/login` (`PBKDF2-HMAC-SHA512` 210k iter + PIN 2FA + Sesión Única por Dispositivo ➔ `Bearer JWT ES256`).
-- **Validación de QR en Puerta**: `POST /api/access/validate`
-  - **Solicitud (`Request`)**:
-    ```json
-    {
-      "qrData": "BOL-001.119674540.9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0",
-      "gateId": "PUERTA-NORTE-01",
-      "scannerId": "IPHONE-IOS-A1B2"
-    }
-    ```
-  - **Respuesta (`Response 200 OK`)**:
-    Devuelve `status` en uno de 4 estados: `"VALID"` | `"REPLAY"` | `"FAKE"` | `"ALREADY_USED"`, junto con `latencyMs`, `cryptoChecks` (`ecdsaVerified`, `hmacVerified`, `totpWindowValid`), información de asiento y el bloque sellado `auditBlock` (`prevHash` y `blockHash`).
-
----
-
-## 📊 Diagramas de Flujo Criptográficos (Mermaid)
-
-### 1. Flujo de Emisión del Boleto y Creación del QR Dinámico (Módulos 1, 4 y 5)
-
-```mermaid
-flowchart TD
-    subgraph Mod1["Módulo 1: Infraestructura PKI"]
-        A["Generación de Par de Llaves del Evento - ECDSA P-256 (secp256r1)"] --> B["Llave Privada (SK_event) y Llave Pública JWK / PEM (PK_event)"]
-        B --> C["Huella Digital del Certificado X.509 - SHA-256(PK_event)"]
-    end
-
-    subgraph Mod4["Módulo 4: Emisión y Firma Digital del Boleto"]
-        D["Datos Inmutables: { date, event, seat, ticketId, titular }"] --> F["Serialización Canónica Alfabética: canonicalize(boleto)"]
-        F --> G["Hash del Boleto: e = SHA-256(canonical(boleto))"]
-        B --> H["Firma ECDSA P-256 (IEEE P1363): signatureECDSA = Base64URL(r || s)"]
-        G --> H
-        H --> I["Generación de SK_session = Base64URL(CSPRNG 256 bits)"]
-        I --> J["Registro Seguro en BD (M4 -> M6) y Entrega a Wallet (M5)"]
-    end
-
-    subgraph Mod5["Módulo 5: Wallet y QR Dinámico Anticopia (Cada 15s)"]
-        J --> K["Cifrado Local en Dispositivo (AES-256-GCM en IndexedDB)"]
-        K --> L["Ventana TOTP cada 15s: ventana = floor(Date.now() / 15000)"]
-        L --> M["Mensaje UTF-8 con barra vertical: msg = ticketId | ventana"]
-        M --> N["MAC Dinámico: mac = Base64URL(HMAC-SHA256(SK_session, msg))"]
-        N --> O["Cadena compacta separada por punto: ticketId.ventana.mac"]
-        O --> P["Renderizado de QR Dinámico (Vigencia 15s)"]
-        P -. "Al cambiar ventana de 15s" .-> L
-    end
-```
-
-### 2. Flujo del Lector / Validador de QR y Libro Mayor de Auditoría (Módulo 6)
-
-```mermaid
-flowchart TD
-    subgraph Auth["1. Autenticación Segura del Operador en Torniquete"]
-        A0["Ingreso de Usuario, Contraseña y PIN 2FA"] --> A1["Derivación PBKDF2-HMAC-SHA512 (210,000 iteraciones + Salt 128 bits)"]
-        A1 --> A2{"¿Comparación timingSafeEqual válida y sin sesión en otro dispositivo?"}
-        A2 -- "No" --> A3["Rechazar Login (HTTP 401 / 409 / 429 Lockout)"]
-        A2 -- "Sí" --> A4["Emitir Token de Sesión JWT firmado con ECDSA secp256r1 (ES256)"]
-    end
-
-    subgraph Scan["2. Escaneo y Validación Criptográfica en Sub-Segundo"]
-        A4 --> S0["Cámara escanea QR: ticketId.ventana.mac"]
-        S0 --> S1{"¿3 segmentos válidos y JWT ES256 del operador activo?"}
-        S1 -- "No" --> R_FAKE1["Resultado: FAKE (QR Malformado / No Autorizado)"]
-
-        S1 -- "Sí" --> S2["Paso 1: Buscar ticketId en BD y verificar firma ECDSA P-256 (P1363) con PK_event"]
-        S2 --> S3{"¿Verify_PK_event(H(boleto), signatureECDSA) == true?"}
-        S3 -- "No" --> R_FAKE2["Resultado: FAKE (Boleto Falso - Firma ECDSA Inválida)"]
-
-        S3 -- "Sí" --> S4["Paso 2: Recalcular HMAC_esp = Base64URL(HMAC-SHA256(SK_session, ticketId | ventana))"]
-        S4 --> S5{"¿timingSafeEqual(HMAC_esp, mac) == true?"}
-        S5 -- "No" --> R_FAKE3["Resultado: FAKE (Boleto Falso - Sin Llave SK_session)"]
-
-        S5 -- "Sí" --> S6["Paso 3: Calcular ventanaActual = floor(Date.now() / 15000)"]
-        S6 --> S7{"¿Tolerancia activa (|ventanaActual - ventana| <= 1)?"}
-        S7 -- "No" --> R_REPLAY["Resultado: REPLAY (Ataque Replay - QR Expirado)"]
-
-        S7 -- "Sí" --> S8{"Paso 4: ¿UPDATE atómico con status == ISSUED?"}
-        S8 -- "No (status == USED)" --> R_USED["Resultado: ALREADY_USED (Ya Ingresó - Anti-Passback)"]
-
-        S8 -- "Sí" --> S9["Marcar Boleto como USED, guardar Puerta y Timestamp"]
-        S9 --> R_VALID["Resultado: VALID (Acceso Autorizado en Sub-Segundo)"]
-    end
-
-    subgraph Ledger["3. Libro Mayor de Auditoría Inmutable (SHA-256 Hash-Chain)"]
-        R_FAKE1 & R_FAKE2 & R_FAKE3 & R_REPLAY & R_USED & R_VALID --> L1["Obtener prevHash (SHA-256 del bloque anterior o Génesis 0000...0000)"]
-        L1 --> L2["Calcular blockHash = SHA-256(index || timestamp || gateId || scannerId || ticketId || resultado || prevHash)"]
-        L2 --> L3["Guardar Bloque en PostgreSQL / MySQL y emitir evento WebSocket en Tiempo Real"]
-    end
-```
-
----
-
-## 🎤 Guión de Exposición Paso a Paso del Diagrama Criptográfico (`diagrama_lectura_qr.html`)
-
-Este guión está estructurado siguiendo exactamente el recorrido visual de izquierda a derecha del archivo [`diagrama_lectura_qr.html`](file:///c:/Users/chang/OneDrive/Documentos/STC/Proyecto/diagrama_lectura_qr.html) (donde los **óvalos** representan algoritmos/ecuaciones criptográficas, las **tolvas** representan funciones hash generadoras de digestos, los **rombos** decisiones y los **cilindros** consultas a base de datos).
-
----
-
-### 🔹 Parte 1: Receptor, Inicio de Sesión y Lectura Inicial (Arriba a la Izquierda)
-
-> **1. Inicio de sesión del operador (`[Inicia Sesión]` ➔ `Óvalo PBKDF2-SHA512 + JWT ES256`)**
-> *"El flujo comienza en el **Receptor**, que es la aplicación escáner en el torniquete o celular del personal de acceso. Antes de poder activar la cámara, el operador debe autenticarse ingresando su identificador, contraseña y un PIN de seguridad de segundo factor (2FA).*
-> *Estas credenciales pasan al **primer óvalo criptográfico**, donde se deriva la llave con **PBKDF2-HMAC-SHA512 aplicando 210,000 iteraciones y un salt único de 128 bits**, comparándola en tiempo constante (`timingSafeEqual`). Además, se valida que el operador no tenga una sesión activa en otro dispositivo y la PKI emite un **token de sesión JWT firmado con ECDSA en la curva `secp256r1` (`ES256`)** con un identificador único `JTI`."*
-
-> **2. Escaneo óptico y validación estructural (`[QR Escanea]` ➔ `Rombo ¿Formato válido y JWT del escáner?`)**
-> *"Una vez autenticado, el lector escanea el código QR dinámico generado por la Wallet del Módulo 5 con la estructura `ticketId.ventana.mac`.*
-> *En el **primer rombo** verificamos que el JWT del escáner sea válido y que la cadena del QR tenga exactamente sus 3 segmentos bien formados. Si está corrupto, sale por la rama **Inválido** como **QR mal formado (`FAKE`)** y termina el flujo. Si es **Válido**, pasamos a la verificación de firma digital."*
-
----
-
-### 🔹 Parte 2: Verificación de Firma Digital con Tolva `SHA-256` y Curva Elíptica `ECDSA` (Abajo a la Izquierda)
-
-> **3. Las 3 entradas que convergen en el Óvalo de la Ecuación Elíptica ECDSA**
-> *"Para comprobar en menos de un milisegundo que el boleto fue emitido por la boletera oficial y que nadie alteró el asiento o titular, preparamos **tres entradas** que convergen en el **óvalo de la Ecuación Elíptica ECDSA (`P-256` / `secp256r1`)**:*
-> 1. **Rama izquierda (La Firma)**: *Tomamos la firma `signatureECDSA` en formato `IEEE P1363` (`Base64URL`) y extraemos el **par de enteros $(r, s)$** de 256 bits.*
-> 2. **Rama central (La Tolva `SHA-256`)**: *Tomamos los campos inmutables del boleto ordenados alfabéticamente (`canonicalize`) y los introducimos por la boca de la **Tolva `SHA-256`**. Por la boquilla inferior sale el **digesto $e = H(\text{boleto})$ de 256 bits**.*
-> 3. **Rama inferior (El Cilindro `BD PKI`)**: *Consultamos la **Llave Pública del evento (`PK_event`)** en la curva `P-256`."*
-
-> **4. Evaluación de la Ecuación Elíptica y Rombo de Coordenada (`Óvalo ECDSA` ➔ `Rombo ¿x1 == r (mod n)?`)**
-> *"Estas tres flechas (`par (r,s)`, `digesto e` y `llave pública PK_event`) entran al **óvalo de la Ecuación Elíptica ECDSA**, que calcula el punto $(x_1, y_1) = u_1 \cdot G + u_2 \cdot PK_{\text{event}}$.*
-> *El resultado baja al **segundo rombo**: **¿La coordenada $x_1$ es congruente con $r \pmod n$?***
-> - *Si es **No**, sale hacia la izquierda como **Boleto Falso (`FAKE`)**.*
-> - *Si es **Sí**, queda demostrado matemáticamente que es un **Boleto Auténtico**, y seguimos la línea conectora hacia la columna derecha para validar el tiempo y evitar capturas de pantalla."*
-
----
-
-### 🔹 Parte 3: Validación Dinámica con Tolva `HMAC-SHA256` y Ventana de 15 Segundos (Columna Derecha)
-
-> **5. Recálculo del HMAC con Tolva (`[Obtener ventana y MAC]` ➔ `Tolva HMAC-SHA256` ➔ `Óvalo timingSafeEqual`)**
-> *"En la columna derecha tomamos la `ventana` y el `mac` leídos del QR. Hacemos entrar a la **Tolva `HMAC-SHA256`** dos elementos: el mensaje `ticketId|ventana` y la llave secreta **`SK_session`** obtenida internamente del **cilindro `BD (Boleto)`**.*
-> *De la tolva sale el MAC esperado en `Base64URL` hacia el **óvalo de comparación en tiempo constante (`timingSafeEqual`)**.*
-> *En el **tercer rombo (`¿Se creó con la Wallet?`)**: si los MAC no coinciden, el emisor no posee `SK_session` y se rechaza a la derecha como **Boleto Falso (`FAKE - Sin llave SK_session`)**."*
-
-> **6. Verificación de la Ventana Temporal de 15 Segundos (`Óvalo TOTP 15s` ➔ `Rombo ¿Entra en tiempo?`)**
-> *"Si el MAC coincide, bajamos al **óvalo de ventana TOTP (15s)**, donde el servidor calcula su ventana actual $T_{\text{now}} = \lfloor \text{now} / 15000 \rfloor$.*
-> *En el **cuarto rombo (`¿Entra en tiempo 15s?`)** comprobamos con tolerancia `±1` que $|T_{\text{now}} - \text{ventana}| \le 1$.*
-> - *Si es **No** (captura de pantalla antigua), se bloquea hacia la derecha como **Ataque Replay (`REPLAY - QR Expirado`)**.*
-> - *Si es **Sí**, el QR fue generado en vivo."*
-
----
-
-### 🔹 Parte 4: Control Anti-Passback y Tolva del Libro Mayor `Hash-Chain` (Abajo a la Derecha)
-
-> **7. Verificación de Ingreso Único y Cadena de Hashes (`Rombo ¿Primer ingreso?` ➔ `Tolva SHA-256 Hash-Chain`)**
-> *"Finalmente, en el **quinto rombo (`¿Primer ingreso? status == ISSUED`)**, se ejecuta un `UPDATE` atómico en la base de datos:*
-> - *Si ya estaba en `USED`, responde **Ya Ingresó (`ALREADY_USED`)** mostrando la puerta y hora previa.*
-> - *Si estaba en `ISSUED`, responde **Boleto Válido (`VALID`)** en sub-segundo y marca la entrada.*
-> *Todo intento pasa por la **tercera Tolva `SHA-256`**, que concatena el bloque actual con `prevHash` para sellar el nuevo `blockHash` en el **cilindro `BD Auditoría` (Hash-Chain)**."*
-
----
-
-## 📄 Contrato OpenAPI 3.0
-
-- Archivo local: [`backend/openapi.yaml`](file:///c:/Users/chang/OneDrive/Documentos/STC/Proyecto/backend/openapi.yaml)
-- Endpoint en vivo: `GET http://localhost:4000/api/openapi.yaml`
-
----
-
-## 🚀 Cómo Ejecutar el Proyecto
-
-### 1. Iniciar el backend integrado desde la raíz
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.sistema.yml up -d --wait m6-validator
-```
-
-### 2. Iniciar Expo en iPhone o Android
-Sigue [mobile-validator/README.md](mobile-validator/README.md): Metro y las herramientas de Node
-se ejecutan dentro de Docker; Expo Go se ejecuta en el teléfono conectado a la misma red.
+El comando se ejecuta desde la raíz con la imagen M6 construida. La prueba física de Expo Go y
+cámaras reales en iOS/Android sigue pendiente; las pruebas de Expo web y exportaciones no la sustituyen.

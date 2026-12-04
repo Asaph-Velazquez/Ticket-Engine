@@ -31,7 +31,8 @@ await deleteTicket("BOL-001");
 | `getIssuerKey()` | JWK del emisor o `null` |
 
 El boleto solo necesita `ticketId`. Si no trae `status`, se guarda como `ACTIVO`.
-Estados: `ACTIVO`, `USADO`, `CANCELADO`, `PENDIENTE_SINCRO`.
+Estados locales: `ACTIVO`, `USADO`, `CANCELADO`, `PENDIENTE_SINCRO` y `VENCIDO`.
+El feed actual de M4 devuelve `ACTIVO`, `USADO` o `VENCIDO`.
 
 ## Qué se guarda
 - Tabla `tickets`: `ticketId` y `status` en claro; el resto del boleto cifrado (`iv`, `ciphertext`).
@@ -54,7 +55,9 @@ Las funciones lanzan `StorageError` con un `code`:
 - `clearWallet()` borra boletos y clave AES, pero conserva la clave del emisor.
 - El navegador puede negar el almacenamiento persistente; la wallet sigue funcionando.
 - El `status` local no sustituye la validación del Módulo 6.
-- Pendiente con `apiRest`: guardar con `saveTickets` en lugar de `sessionStorage`.
+- `api-m4.js` ya guarda los boletos con `saveTickets`; `sessionStorage` se usa para la sesión
+  de la pestaña, no como almacén de boletos. Ver [integración actual](integracion.md).
 
 ## Pruebas
-`npm run test:storage` (ver `tests/storage/README.md`).
+Ejecuta `npm run test:storage` dentro del contenedor Node indicado en el
+[README](../README.md). Pruebas especializadas en [tests/storage/README.md](../tests/storage/README.md).

@@ -1,180 +1,82 @@
-# Módulo 5: App Móvil / Wallet del Usuario y QR Dinámico Anticopia
+# M5 · Wallet del comprador y QR dinámico
 
-## Descripción del proyecto
+PWA del sistema Auditorio para recibir boletos de M4, verificar su autenticidad, guardarlos
+cifrados y presentar el QR que lee M6. Está integrada con M1/M4/M6; no es necesario usar boletos
+simulados para probar el recorrido completo. Referencia: 3 de diciembre de 2026.
 
-Desarrollo de una aplicación cliente tipo wallet digital, diseñada para dispositivos móviles, que permite al usuario almacenar y consultar sus boletos comprados de forma segura, visualizar boletos interactivos y generar códigos QR dinámicos para la validación de acceso a eventos.
+## Abrir la Wallet integrada
 
-La aplicación contempla mecanismos criptográficos para proteger la información almacenada localmente, generar códigos QR temporales mediante HMAC-SHA256 y verificar offline la autenticidad de los boletos mediante firmas digitales.
+Desde la raíz de Ticket-Engine inicia `.\run.ps1` o `./run.sh`. Abre
+[localhost:8088/wallet/](http://localhost:8088/wallet/) o **Abrir mi Wallet** en la cartelera.
+Entra con la misma cuenta `buyer` utilizada en la compra. El script prepara
+`comprador.demo@example.com`, con contraseña local en `.secrets/sistema/demo-comprador-password`.
 
-## Objetivo
+El gateway sirve `env.js` con `authSimulado:false`, `seedDemo:false`, M1 en el mismo origen y
+M4 bajo `/m4`. M4 verifica el JWT de M1 y solo entrega boletos del `sub` autenticado. El token
+administrativo M4 y el token de servicio de Wallet no se incluyen en el navegador.
 
-Desarrollar un prototipo de wallet digital que permita administrar y presentar boletos electrónicos de manera segura, incorporando un QR dinámico con rotación cada 15 segundos, almacenamiento local cifrado y capacidades básicas de validación offline.
+Sin `env.js` se conserva el modo aislado del equipo: autenticación simulada y emisor de prueba.
+Sus credenciales y boletos no son las cuentas ni los boletos del despliegue general. No abras
+`index.html` mediante `file://`; requiere servidor, módulos ES y WebCrypto.
 
-## Alcance y funcionalidades
+## Funciones actuales
 
-### 1. Wallet digital
+- Listado y detalle de pases con evento, fecha, asiento, titular y estado.
+- Descarga desde `GET /m4/api/wallet/me/tickets` usando el access token M1.
+- Verificación del JWS ES256 de M4, correspondencia de campos y confianza X.509 con cadena/CRL M1.
+- Boletos cifrados con AES-GCM en IndexedDB; clave local no extraíble.
+- QR `ticketId.ventana.mac`, HMAC-SHA256 y rotación de 15 segundos.
+- Estados de boleto usado/vencido o firma inválida sin QR utilizable.
+- Cierre de sesión con limpieza de boletos y clave AES local.
+- PWA con recursos cacheados, fuentes locales, icono común, animaciones y movimiento reducido.
+- Tema claro/oscuro automático, también para estilos cacheados; QR negro sobre blanco en ambos.
 
-- Visualización de los boletos disponibles del usuario.
-- Presentación de información del evento, fecha, zona y asiento, según los datos proporcionados.
-- Renderizado de boletos interactivos mediante una interfaz adaptable a dispositivos móviles.
-- Manejo de estados y errores relacionados con la consulta o visualización de boletos.
+El service worker actual es **v25**. Cachea recursos de la interfaz e iconos de instalación,
+no las respuestas autenticadas como si fueran archivos públicos. Las actualizaciones necesitan
+que el navegador instale/active la nueva versión del worker.
 
-### 2. Generación de QR dinámico
+## QR e ingreso
 
-El código QR se generará mediante HMAC-SHA256, utilizando la clave de sesión y los datos del boleto junto con un valor temporal.
+M4 deriva y entrega `skSession` al titular y al padrón privado de M6. La Wallet calcula la ventana
+y el MAC; la clave nunca se codifica en el QR. `signatureECDSA` contiene el JWS completo de M4,
+no solo una firma de 64 bytes del emisor de demostración.
 
-**Fórmula criptográfica especificada:**
+M6 comprueba autenticidad, ventana ±1, evento autorizado y consumo único. Un boleto de otro evento
+no se consume. Tras un acceso válido, M6 informa a M4 y la siguiente sincronización de la Wallet
+muestra `USADO`. La Wallet no decide por sí sola si una persona puede pasar.
 
-`HMAC-SHA256(SK_session, TicketID || Timestamp_TOTP)`
+Una captura antigua pierde vigencia; una copia aún vigente puede competir por el primer uso.
+La interfaz web no garantiza bloquear capturas del sistema operativo. La verificación local de
+firma tampoco demuestra que el boleto no se haya usado en otra puerta.
 
-- Actualización del QR cada 15 segundos.
-- Contador visual del tiempo restante para la siguiente actualización.
-- Uso consistente de los datos y del formato temporal entre la aplicación y el módulo validador.
-- Manejo de errores cuando no se disponga de los datos o claves necesarios para generar el código.
+## Almacenamiento, red y sesión
 
-La generación y validación del QR deberán seguir un protocolo acordado con el equipo responsable del Módulo 6.
+`walletDB` tiene `tickets` y `keys`. Solo identificador/estado y metadatos técnicos quedan en claro;
+el contenido, incluida `skSession`, se cifra. El access token vive en memoria y el refresh de la
+pestaña en `sessionStorage`. Borrar datos del sitio elimina el almacenamiento local: vuelve a
+entrar y sincroniza con M4 para recuperar boletos. El almacenamiento del navegador no sustituye
+la persistencia del emisor.
 
-### 3. Almacenamiento local cifrado
+Fuera de `localhost` se necesita **HTTPS**. Publicar el gateway en la LAN y abrirlo por una IP
+con HTTP no habilita por sí solo WebCrypto ni la autenticación remota. La apertura de recursos
+cacheados/tema/iconos sin red está verificada; el ciclo completo de login, refresh, sincronización
+y uso de boletos offline sigue pendiente de validación integral.
 
-- Almacenamiento local de los datos necesarios para consultar los boletos.
-- Cifrado de la información mediante AES-GCM.
-- Protección de las claves y del material criptográfico de acuerdo con las capacidades de la plataforma.
-- Manejo de errores de cifrado, descifrado y recuperación de datos.
+## Documentación y pruebas
 
-Las claves privadas y las claves de sesión deberán contar con mecanismos de protección adecuados. El almacenamiento cifrado no sustituye la protección de las claves utilizadas para acceder a la información.
+- [Integración M5](docs/integracion.md), [API consumida](docs/api.md), [arquitectura](docs/architecture.md)
+  y [almacenamiento](docs/storage.md).
+- [Sistema completo](../../README.md), [integración general](../../docs/integracion-general.md)
+  y [verificación](../../docs/verificacion-integracion.md).
+- [Demo aislada de falsificación](docs/demo-falsificacion.md); no ejecutarla sobre datos de un cliente.
 
-### 4. Validación básica offline
+Las pruebas del módulo se ejecutan en Docker. Desde la raíz:
 
-- Verificación de la firma digital del boleto mediante una clave pública confiable.
-- Comprobación de la integridad y autenticidad de los datos firmados.
-- Manejo de boletos inválidos, datos alterados o firmas incorrectas.
-- Disponibilidad de los datos y claves públicas necesarios para realizar la verificación sin conexión.
-
-La validación offline de una firma no garantiza por sí sola que un boleto no haya sido utilizado anteriormente. La prevención de reutilización y la autorización final de acceso dependerán de las reglas y capacidades del sistema validador.
-
-### 5. Interfaz y medidas disuasorias anticaptura
-
-- Diseño responsivo para dispositivos móviles.
-- Renderizado interactivo del boleto y del código QR.
-- Contador visual para la actualización del código.
-- Animaciones y elementos visuales destinados a dificultar la reutilización de capturas de pantalla.
-
-Las animaciones son medidas disuasorias y no garantizan la prevención de capturas, grabaciones o copias del código QR.
-
-## Tecnologías propuestas
-
-| Tecnología | Propósito |
-|---|---|
-| HTML5 | Estructura de la interfaz. |
-| CSS3 | Diseño responsivo, animaciones y presentación visual. |
-| JavaScript (ES6+) | Lógica de la aplicación y actualización de la interfaz. |
-| Web Crypto API | Operaciones criptográficas compatibles, incluyendo HMAC-SHA256, AES-GCM y verificación de firmas. |
-| IndexedDB | Persistencia local de datos cifrados. |
-| qrcode.js | Generación visual de códigos QR. |
-| Git y GitHub | Control de versiones y colaboración. |
-| GitHub Actions | Automatización de comprobaciones y pruebas. |
-| Node.js / npm | Herramientas de desarrollo y ejecución de pruebas, según la configuración definitiva. |
-
-Las tecnologías anteriores constituyen una propuesta inicial. La selección final dependerá de los requisitos de ejecución, compatibilidad y despliegue que acuerde el equipo.
-
-## Integración con otros módulos
-
-El Módulo 5 requiere coordinación con los siguientes componentes del proyecto:
-
-- **Módulo 1 — Autenticación / PKI:** integración con los mecanismos de autenticación y confianza de claves, según el contrato definido.
-- **Módulo 4 — Ticket Engine:** recepción de los boletos comprados, sus datos y las firmas digitales correspondientes.
-- **Módulo 6 — Validator App:** compatibilidad del formato del QR dinámico, la clave de sesión, el intervalo temporal y las reglas de validación.
-
-Antes de integrar los módulos, deberán definirse los formatos de los datos, el manejo y distribución de claves, la tolerancia de reloj, el tratamiento de códigos vencidos y las reglas para prevenir la reutilización de boletos.
-
-## Estructura del repositorio
-
-```text
-wallet-qr-dinamico/
-├── index.html
-├── src/
-│   ├── css/
-│   │   └── styles.css
-│   ├── js/
-│   │   ├── app.js
-│   │   ├── wallet.js
-│   │   ├── qr-dynamic.js
-│   │   ├── crypto.js
-│   │   └── storage.js
-│   └── assets/
-├── tests/
-│   ├── functional/
-│   │   └── README.md
-│   ├── cryptographic/
-│   │   └── README.md
-│   └── integration/
-│       └── README.md
-├── docs/
-│   ├── architecture.md
-│   ├── api-contracts.md
-│   └── test-plan.md
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── .gitignore
-├── README.md
-└── package.json
+```powershell
+docker run --rm -v "${PWD}/modulos/m5-wallet:/app" -v auditorio_wallet_test_modules:/app/node_modules `
+  -w /app node:22-alpine sh -c "npm ci --ignore-scripts --no-audit --no-fund && npm test"
 ```
 
-La estructura representa la organización inicial propuesta para el repositorio. Los archivos y las herramientas de pruebas se completarán conforme avance la implementación.
-
-## Calidad y estrategia de pruebas
-
-Se contempla desarrollar pruebas para comprobar los siguientes aspectos:
-
-- **Pruebas funcionales:** visualización de boletos, navegación, contador, rotación del QR y manejo de errores.
-- **Pruebas criptográficas:** generación y verificación de HMAC-SHA256 con vectores de prueba conocidos; cifrado y descifrado AES-GCM; detección de modificaciones en los datos; y verificación de firmas digitales válidas e inválidas.
-- **Pruebas de almacenamiento:** persistencia, recuperación, descifrado y manejo de datos corruptos o inaccesibles.
-- **Pruebas de integración:** compatibilidad de los datos y mecanismos criptográficos con los Módulos 1, 4 y 6.
-- **Pruebas de seguridad:** revisión del tratamiento de claves, ausencia de secretos en el repositorio y protección de información sensible.
-- **Automatización:** ejecución de las comprobaciones configuradas mediante GitHub Actions.
-
-Los resultados de las pruebas deberán documentarse. Las pruebas de integración definitivas dependerán de la disponibilidad de los contratos y servicios de los otros módulos.
-
-## Seguridad
-
-El desarrollo deberá considerar las siguientes medidas:
-
-- No incluir contraseñas, claves privadas ni claves de sesión reales en el repositorio.
-- Evitar el almacenamiento de información sensible en texto plano.
-- Proteger adecuadamente las claves utilizadas para cifrar y descifrar los datos locales.
-- Verificar las firmas digitales con claves públicas confiables.
-- Acordar el formato de los datos de entrada para evitar discrepancias entre la generación y validación del QR.
-- Utilizar HTTPS cuando la aplicación se comunique con servicios remotos.
-- Considerar los riesgos de capturas, copias, reutilización y exposición de códigos QR.
-- No presentar la validación offline de una firma como garantía de que el boleto no ha sido utilizado previamente.
-
-## Ejecución local
-
-La aplicación usa módulos ES (`<script type="module">`) e IndexedDB, por lo que debe abrirse desde un servidor local y no con doble clic sobre `index.html`:
-
-```bash
-python -m http.server 5500
-```
-
-Después, abrir `http://127.0.0.1:5500/`. Todas las librerías (`qrcode.js`, Dexie) y la fuente están en el repositorio, así que la wallet no depende de un CDN y el service worker (`sw.js`) permite volver a abrirla sin conexión.
-
-**Inicio de sesión (Módulo 1):** mientras `AUTH_SIMULADO = true` en `src/js/config.js`, `src/js/auth-simulado.js` responde dentro del navegador con el contrato del Módulo 1. Usuario de prueba: `demo@wallet.local` / `demo1234`. Para usar el servidor real, configurar `AUTH_BASE_URL` y cambiar `AUTH_SIMULADO` a `false`.
-
-Mientras el Módulo 4 no esté integrado, `src/js/emisor-prueba.js` firma con ECDSA los boletos de demostración (BOL-001, BOL-002 y el boleto alterado BOL-003) y genera su SK_session. Los boletos se guardan cifrados con AES-GCM en IndexedDB (`walletDB`); la wallet solo conserva la clave pública del emisor. Al cerrar sesión se borran los boletos y la clave AES local, y al volver a entrar la wallet se llena de nuevo. La demostración de boletos falsificados desde la consola se describe en [docs/demo-falsificacion.md](docs/demo-falsificacion.md).
-
-Pruebas automatizadas (Node.js 20 o superior; `cripto.js` usa la Web Crypto API global):
-
-```bash
-npm install --ignore-scripts
-npm test
-```
-
-El detalle de la integración de ramas está en [docs/integracion.md](docs/integracion.md).
-
-## Estado del proyecto
-
-**Estado:** Prototipo en desarrollo.
-
-El equipo responsable del Módulo 5 tendrá a su cargo el desarrollo de la wallet digital, el renderizado de los boletos, la generación del QR dinámico, el almacenamiento local cifrado, la validación básica offline y las pruebas correspondientes, además de la coordinación técnica necesaria para integrarse con los demás módulos.
-
+La evidencia registrada incluye 217 pruebas del módulo y recorridos reales de compra/Wallet/M6
+con cámaras emuladas y QR en ambos temas. Los informes del sistema distinguen esos resultados
+de las comprobaciones pendientes en dispositivos físicos.

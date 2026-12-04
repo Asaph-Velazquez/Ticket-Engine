@@ -1,8 +1,14 @@
 # Auditorio · Lector de acceso
 
-App Expo SDK 58 para personal de puerta, con la identidad oscura y lima del sistema, fuentes
+App Expo SDK 58 para personal de puerta, con la identidad visual del sistema, fuentes
 Space Grotesk y DM Sans incluidas localmente y una sola pantalla dedicada a atender clientes.
 La Wallet y los simuladores de boletos permanecen en sus módulos; no se mezclan con este recorrido.
+
+Es un cliente independiente del backend M6, no otra instancia del sistema completo. Arranca primero
+M1–M6 desde el [README general](../../../README.md). El [README M6](../README.md) explica sesión,
+evento y resultados; [verificación](../../../docs/verificacion-integracion.md) reúne comandos y evidencia.
+La cuenta local preparada por los scripts es `puerta.demo@example.com` (`staff`), con contraseña en
+`.secrets/sistema/demo-puerta-password`; usa los valores de tu entorno, sin precargarlos en la app.
 
 1. Conecta con el backend de M6 y entra con tu cuenta `staff` o `admin` de M1 y la puerta asignada.
 2. Comprueba el **evento autorizado**. Sin evento publicado o sin conexión no se activa la cámara.
@@ -69,6 +75,14 @@ docker run --rm -it --name auditorio-expo -p 8081:8081 `
 Abre el QR de Metro con Expo Go compatible con SDK 58. La app intenta detectar el servidor desde
 el host de Expo; puedes corregirlo en **Configurar conexión** con `http://IP-DE-LA-PC:4000`.
 Cambiar el servidor cierra la sesión actual. No se abre automáticamente la cámara.
+
+La publicación anterior afecta solo M6. El gateway sigue ligado a loopback; la Wallet necesita
+publicación de red y HTTPS para abrirse en otro dispositivo. En navegador, las cámaras también
+requieren HTTPS fuera de `localhost`. La conexión LAN nativa no equivale a un despliegue remoto TLS.
+
+El símbolo `a↗` de la landing se incluye como icono/favicon de la app y en las capas adaptativas
+de Android. Cambiar esos recursos o la configuración nativa requiere un nuevo binario instalado;
+no cambia el icono de la aplicación contenedora Expo Go.
 
 El perfil normal permite cuentas M1 sin exigir certificado del dispositivo. Si el backend exige
 `M6_REQUIRE_DEVICE=true`, se necesita un lector enrolado: esta app informa esa condición y no

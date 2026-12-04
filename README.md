@@ -1,175 +1,132 @@
-# Ticket Engine — Módulo 4
+# Auditorio · Ticket Engine
 
-Microservicio emisor de boletos inmutables con JWS ES256, Java/Kotlin y PostgreSQL
-exclusivo. Java contiene criptografía, controladores y validación HTTP; Kotlin
-contiene negocio, DTOs y persistencia.
+Sistema de boletaje integrado: cartelera de varios eventos, administración, selección de asientos,
+pagos, emisión de boletos firmados, Wallet y control de acceso por QR. Reúne M1–M6 mediante Docker;
+el emisor M4 sigue siendo el servicio Java/Kotlin de este repositorio.
 
-## Puesta en marcha rápida
+## Arrancar el sistema completo
 
-Solo se requiere Docker Desktop con contenedores Linux y Docker Compose.
-No instalar Java, Kotlin, Gradle, Node ni dependencias de lenguaje en el host.
+Requiere Docker Desktop con contenedores Linux y Docker Compose. En Linux también puede usarse
+Docker Engine con el plugin Compose. Las herramientas de Java, Kotlin, Python, PHP y Node se
+ejecutan en contenedores; no hace falta instalarlas en el equipo.
 
-Desde PowerShell:
+Desde la raíz, en Windows:
 
 ```powershell
-# Ejecutar desde la carpeta raíz del proyecto
 .\run.ps1
 ```
 
-`run.ps1` inicializa los secretos y las llaves de desarrollo, construye las
-imágenes y espera a que PostgreSQL, las migraciones, el backend y el panel estén
-saludables. No imprime ningún secreto.
+En macOS/Linux, con Bash y `curl`:
 
-Opciones útiles:
-
-```powershell
-.\run.ps1 -NoBuild   # reutiliza las imágenes existentes
-.\run.ps1 -Logs      # levanta el servicio y sigue los logs de app/web
-.\run.ps1 -Down      # detiene los contenedores sin borrar volúmenes
+```bash
+./run.sh
 ```
 
-Si se desea ejecutar los comandos manualmente, el equivalente es:
+El primer arranque genera secretos locales, construye las imágenes, ejecuta migraciones y enrola
+la llave de M4 en la PKI de M1. Espera a los servicios y prepara cuentas de demostración. Puede
+tardar varios minutos. **Los scripts muestran las credenciales locales al terminar**; usa
+`-SinCredenciales` o `--sin-credenciales` para mostrar solo las rutas de sus archivos.
 
-```powershell
-docker compose --profile tools run --build --rm secrets-init
-docker compose config --quiet
-docker compose up --build -d --wait
-```
-
-Panel React: `http://localhost:8085`. API: `http://localhost:8084`. El puerto 8080
-queda dentro de Docker. Abrir localmente `.secrets/admin-token` y pegar su valor
-en el acceso administrativo del panel. La clave se mantiene solo en memoria del
-navegador; no se incluye en JavaScript, Git, cookies ni almacenamiento persistente.
-
-### Primer acceso y emisión de prueba
-
-1. Abrir `.secrets/admin-token` con un editor local; el archivo se crea
-   automáticamente y su valor no debe compartirse ni subirse a Git.
-2. Abrir `http://localhost:8085` y pegar el token en el formulario de acceso.
-3. Usar la emisión sandbox para crear un boleto de prueba.
-4. Inspeccionar el JWS, verificar la firma y descargar el HTML con QR.
-
-La llave ECDSA de desarrollo se conserva en el volumen Docker
-`ticket-engine_signing_keys`. No se necesita proporcionar una llave manualmente.
-No ejecutar `docker compose down -v` si se deben conservar los boletos o sus
-firmas; ese comando elimina la base de datos, secretos y llaves de desarrollo.
-
-Para regenerar deliberadamente un entorno limpio:
-
-```powershell
-docker compose down -v
-Remove-Item -Recurse -Force .secrets
-.\run.ps1
-```
-
-### Ejecutar la suite de pruebas
-
-Todas las herramientas y dependencias se ejecutan dentro de contenedores:
-
-```powershell
-docker compose --profile tools run --build --rm tests
-docker compose --profile tools run --build --rm frontend-tests
-docker compose --profile tools build browser-tests
-docker compose --profile tools run --no-deps --rm browser-tests
-```
-
-Las pruebas no usan la base de datos de desarrollo: crean una base PostgreSQL
-aislada y llaves de prueba separadas.
-
-Desde el panel se puede emitir un boleto sandbox, consultar los boletos guardados,
-inspeccionar el JWS y verificarlo con la llave pública. El boleto se puede imprimir
-o descargar como un archivo HTML independiente con QR del token firmado. El QR
-de demostración es estático; el mecanismo dinámico anticopia pertenece al Módulo 5.
-
-Las pruebas de navegador se ejecutan con Playwright dentro de Docker y guardan
-capturas y el HTML exportado en `artifacts/qa`, excluido de Git y del build backend.
-Después de ejecutar esas pruebas, el ejemplo listo para abrir está en
-[`artifacts/qa/boleto-demo.html`](artifacts/qa/boleto-demo.html).
-
-### Base compartida en Neon
-
-El módulo 4 tiene en la base `boletera` de Neon el esquema `tickets` y dos roles:
-`m4_owner` (DDL, solo para migraciones) y `m4_app` (SELECT/INSERT, el que usa el
-servicio). Las cadenas se reciben por privado y nunca se versionan.
-
-```powershell
-Copy-Item .env.example .env   # pegar las cadenas de m4_owner y m4_app en .env
-.\run.ps1 -Neon               # migra con m4_owner y arranca la app con m4_app
-.\run.ps1 -Neon -Down
-```
-
-`-Neon` aplica [`docker-compose.neon.yml`](docker-compose.neon.yml): no levanta el
-PostgreSQL local, el migrador trabaja solo dentro de `tickets` (sin crear roles ni
-tocar permisos de la base) y concede DML a `m4_app`. El migrador rechaza cadenas
-con `-pooler` o sin `sslmode=require`. El pool de Hikari queda en 3 conexiones
-(Neon permite 5 a `m4_app`) y el timeout de conexión en 10 s para el arranque en
-frío. Las pruebas siguen usando la base aislada de Docker, nunca Neon.
-
-## API del emisor
-
-| Método y ruta | Acceso | Uso |
+| Acción | PowerShell | Bash |
 |---|---|---|
-| `POST /webhooks/payments/confirmed` | HMAC de pagos | Pago confirmado del Módulo 3 |
-| `POST /webhooks/reservations/confirmed` | HMAC de reservas | Evento y asiento del Módulo 2 |
-| `POST /api/tickets` | HMAC de pagos | Alias del webhook del Módulo 3 |
-| `GET /api/wallet/{buyerId}/tickets` | Bearer de la Wallet | Boletos en el formato del Módulo 5 |
-| `POST /api/demo/tickets` | Bearer administrativo y sandbox habilitado | Demostración interna |
-| `GET /api/tickets` | Bearer administrativo | Listado paginado |
-| `GET /api/tickets/{ticketId}` | Bearer administrativo | Consulta de un boleto |
-| `GET /api/system` | Bearer administrativo | Configuración pública del emisor y estado sandbox |
-| `GET /public-key` | Público | Llave JWK sin material privado |
-| `GET /.well-known/jwks.json` | Público | JWKS para verificación independiente |
-| `POST /verify` | Público | Firma, contexto y vigencia del token |
-| `GET /openapi.yaml` | Público | Contrato OpenAPI |
-| `GET /actuator/health` | Público | Salud del servicio y PostgreSQL |
+| Reutilizar imágenes | `.\run.ps1 -NoBuild` | `./run.sh --no-build` |
+| Seguir logs | `.\run.ps1 -Logs` | `./run.sh --logs` |
+| Ocultar contraseñas en la salida | `.\run.ps1 -SinCredenciales` | `./run.sh --sin-credenciales` |
+| Detener conservando datos | `.\run.ps1 -Down` | `./run.sh --down` |
+| Ejecutar solo M4 | `.\run.ps1 -SoloM4` | `./run.sh --solo-m4` |
 
-El boleto se emite cuando llegan los dos mensajes (M3 y M2) con el mismo
-`reservationId`, en cualquier orden; el primero recibe `202` y queda pendiente.
-Los reintentos con los mismos datos devuelven exactamente el boleto emitido; datos
-diferentes o un asiento ya emitido producen conflicto. Detalle en
-[docs/backend-contract.md](docs/backend-contract.md).
-La base rechaza la modificación o eliminación de los boletos.
+El despliegue completo combina [docker-compose.yml](docker-compose.yml) y
+[docker-compose.sistema.yml](docker-compose.sistema.yml). Ejecutar únicamente `docker compose up`
+usa la configuración base de M4. Conserva los volúmenes y `.secrets/` para mantener datos,
+credenciales, firmas y QR verificables.
 
-El Compose local habilita la emisión sandbox. Para despliegues reales establecer
-`TICKET_DEMO_ENABLED=false`, configurar TLS y compartir de forma segura el secreto
-HMAC con el Módulo 3. La aplicación por sí sola tiene sandbox deshabilitado.
+## Accesos y cuentas locales
 
-Para conectar el módulo a una red Docker compartida ya creada por el orquestador:
+| Pantalla | Dirección predeterminada | Acceso |
+|---|---|---|
+| Cartelera e inicio | [localhost:8088](http://localhost:8088/) | Público |
+| Administración de eventos y M1 | [Administración](http://localhost:8088/admin/eventos) | Cuenta M1 con rol `admin` |
+| Boletera M3 | `/checkout?event=ID`, desde la cartelera | Mapa público; compra con cuenta `buyer` |
+| Wallet M5 | [Mi Wallet](http://localhost:8088/wallet/) | Cuenta del comprador en M1 |
+| Lector y auditoría M6 | [localhost:4000](http://localhost:4000/) | Cuenta M1 `staff` o `admin` |
+| Panel independiente M1 | [localhost:8000/ui/](http://localhost:8000/ui/) | Cuenta M1 `admin` |
+| Consola técnica M4 | [localhost:8085](http://localhost:8085/) | Token de `.secrets/admin-token` |
+| API M4 | [localhost:8084](http://localhost:8084/actuator/health) | Según la ruta y su contrato |
+
+| Cuenta preparada por `run.ps1` / `run.sh` | Rol | Archivo local de contraseña |
+|---|---|---|
+| `admin@example.com` | `admin` | `.secrets/sistema/m1-admin-password` |
+| `comprador.demo@example.com` | `buyer` | `.secrets/sistema/demo-comprador-password` |
+| `puerta.demo@example.com` | `staff` | `.secrets/sistema/demo-puerta-password` |
+
+Las contraseñas se generan para cada entorno: no hay una contraseña universal. No versiones
+`.secrets/` ni pegues sus valores en documentación. Si una cuenta ya existía y falta su archivo
+local, el script informa la situación y conserva su contraseña. El token de la consola M4 es
+independiente de las cuentas de M1.
+
+## Recorrido integrado
+
+1. En **Administración**, crea un evento, define zonas, precios y asientos y publícalo. El mismo
+   panel gestiona usuarios, escáneres, certificados y actividad de M1 con una sola sesión.
+2. En la **cartelera**, el cliente elige el evento. La boletera muestra el mapa en vivo y el total
+   acumulado al seleccionar de uno a seis asientos; M2 confirma disponibilidad y precio.
+3. El comprador inicia sesión y confirma el pago. La pasarela local predeterminada es **simulada**.
+   M4 une la reserva autenticada de M2 y el pago autenticado de M3 y emite un JWS ES256 por asiento.
+4. En **Mi Wallet**, el comprador entra con esa misma cuenta. Descarga sus boletos de M4,
+   verifica su firma y muestra un QR dinámico que rota cada 15 segundos.
+5. El personal entra en **M6**, comprueba el evento de la puerta, elige cámara y lee el QR.
+   Solo `VALID` autoriza el acceso. Un boleto de otro evento responde «Este boleto es para otro
+   evento» sin consumirlo. El ingreso válido regresa a M4 y la Wallet lo muestra como `USADO`
+   al sincronizar.
+
+Todos los paneles siguen automáticamente el tema claro u oscuro del navegador. Expo sigue el
+tema del dispositivo. La identidad incluye fuentes locales, iconos compartidos, GSAP y Three.js
+en la landing, mapas animados y respeto por movimiento reducido.
+
+## Módulos y almacenamiento
+
+| Módulo | Implementación usada | Responsabilidad |
+|---|---|---|
+| [M1](modulos/m1-auth/README.md) | FastAPI, PostgreSQL y Redis | Identidad, roles, JWT, PKI y escáneres |
+| [M2](modulos/m2-reservas/README.md) | `services/catalog`, PostgreSQL y Redis | Eventos, zonas, asientos, reservas y mapa firmado |
+| [M3](modulos/m3-pagos/Modulo3/README.md) | Laravel y SQLite | Boletera, túnel cifrado, órdenes y pagos |
+| M4 | Spring Boot, Java/Kotlin y PostgreSQL | Emisión inmutable, JWS, feed de Wallet e ingresos |
+| [M5](modulos/m5-wallet/README.md) | PWA y IndexedDB cifrado | Wallet del comprador y QR dinámico |
+| [M6](modulos/m6/README.md) | Node.js, PostgreSQL, web y Expo | Validación, evento autorizado, aforo y auditoría |
+
+La base `boletera` de M1/M2 comparte los esquemas `auth` y `catalog`; M3, M4 y M6 tienen almacenes
+propios. Las relaciones entre módulos se realizan mediante identificadores y APIs. Consulta el
+[diagrama relacional](docs/diagrama-relacional.md) para distinguir claves foráneas reales de
+referencias entre servicios.
+
+## Verificación y uso móvil
+
+Con el sistema iniciado, la prueba general se ejecuta dentro de Docker:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.integration.yml up --build -d --wait
+.\sistema.ps1 -Smoke
 ```
 
-La red externa predeterminada es `sistema-boletos` (configurable mediante
-`TICKET_ENGINE_NETWORK`). Otros módulos consumen HTTP en
-`http://ticket-engine-api:8080` o `http://ticket-engine:8080`; la base permanece
-en su red privada. El override no crea ni administra la red del sistema global.
+La [guía de verificación](docs/verificacion-integracion.md) contiene los comandos de Playwright,
+las pruebas por módulo, las evidencias registradas y sus límites. Los recorridos de compra y
+validación crean datos y pagos simulados en el entorno local.
 
-```powershell
-docker compose down
-```
+M6 incluye una [app Expo independiente](modulos/m6/mobile-validator/README.md) que usa el mismo
+backend. Para un teléfono hay que publicar M6 en la LAN y arrancar Metro en Docker. La cámara web
+y WebCrypto necesitan HTTPS fuera de `localhost`; abrir la Wallet por una IP con HTTP no basta.
+La prueba física con Expo Go sigue pendiente. La Wallet cachea su interfaz para uso sin conexión;
+eso no garantiza compra, login, sincronización ni autorización de ingreso sin red.
 
-Este comando conserva datos, credenciales y llaves. No eliminar sus volúmenes si
-se deben conservar boletos o firmas verificables.
+## Documentación técnica
 
-Documentación:
+- [Índice de documentación](docs/README.md).
+- [Integración completa: arquitectura, contratos, configuración y operación](docs/integracion-general.md).
+- [Pruebas del sistema y pendientes comprobados](docs/verificacion-integracion.md).
+- [Contrato de M4](docs/backend-contract.md) y [OpenAPI M4](docs/openapi.yaml).
+- [Firma ES256 y PKI](docs/crypto-specification.md).
+- [Arquitectura interna de M4](docs/architecture.md), [operación M4 en Docker](docs/container-development.md)
+  y [consola técnica](docs/frontend-guide.md).
 
-- [Operación, secretos, redes y pruebas](docs/container-development.md)
-- [Especificación criptográfica](docs/crypto-specification.md)
-- [Contrato backend](docs/backend-contract.md)
-- [OpenAPI](docs/openapi.yaml)
-- [Guía del panel y exportación HTML](docs/frontend-guide.md)
-- [Arquitectura y responsabilidades](docs/architecture.md)
-- [Evidencia de las pruebas backend](docs/backend-test-evidence.md)
-- [Evidencia de escritorio y móvil](docs/frontend-test-evidence.md)
-- [Verificación de persistencia tras recreación](docs/release-verification.md)
-
-## Entrega verificada
-
-El módulo cuenta con 42 pruebas backend, 10 pruebas del panel y dos recorridos
-completos en navegador (escritorio y móvil) aprobados, ejecutados exclusivamente
-en Docker. Se verificó que recrear PostgreSQL, el emisor y el panel conserva la
-llave, el JWS y los datos originales, sin duplicar boletos al reintentar el pago.
-Las revisiones independientes de backend, frontend e infraestructura fueron
-aprobadas. Evidencia de la entrega del 4 de noviembre de 2026 en los documentos
-enlazados arriba.
+Para usar **solo M4 con Neon**, configura las cadenas privadas de `.env` según `.env.example` y
+ejecuta `.\run.ps1 -SoloM4 -Neon` o `./run.sh --solo-m4 --neon`. Ese override conecta únicamente
+M4 al esquema `tickets`; no traslada a Neon las bases del sistema completo.

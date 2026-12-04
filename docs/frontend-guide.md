@@ -1,5 +1,10 @@
 # Consola interna React — Módulo 4
 
+Alcance: consola técnica M4, no la cartelera ni la administración de eventos/M1. El recorrido
+del comprador empieza en `http://localhost:8088`. Accesos y arranque completos en el
+[README](../README.md); contratos entre módulos en [integración general](integracion-general.md).
+La consola sigue el tema del navegador y conserva su token administrativo independiente.
+
 Responsable UI: Jeanette Verónica. QA/DevOps: Christopher Dominguez.
 
 ## Arranque exclusivamente en Docker
