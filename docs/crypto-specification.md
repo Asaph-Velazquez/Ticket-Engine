@@ -1,5 +1,9 @@
 # Firma digital de boletos — ES256
 
+Alcance: criptografía del emisor M4. El protocolo actual de Wallet/QR, PKI compartida y puerta
+se describe en [integración general](integracion-general.md). La firma JWS y la clave HMAC de QR
+son mecanismos distintos; el QR dinámico no transporta la llave de sesión.
+
 Responsable: Jonathan Samuel. QA: Christopher Dominguez.
 
 ## Algoritmo y formato interoperable

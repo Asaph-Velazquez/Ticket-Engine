@@ -1,4 +1,4 @@
-# Contrato del backend — Ticket Engine v1
+# Contrato del backend — Ticket Engine integrado
 
 Arquitectura: Saul Asaph. Criptografía: Jonathan Samuel. Emisión y persistencia:
 Sunem Gizeht. API y webhook: Ricardo Carmona. QA/DevOps: Christopher Dominguez.
@@ -6,7 +6,9 @@ Sunem Gizeht. API y webhook: Ricardo Carmona. QA/DevOps: Christopher Dominguez.
 El contrato completo está en [openapi.yaml](openapi.yaml) y se sirve por HTTP en
 `/openapi.yaml`. El backend usa Java para REST, autenticación de transporte y
 criptografía; Kotlin para DTOs, validación del negocio, emisión y JDBC. Cada
-módulo conserva su propia base; la integración es exclusivamente HTTP.
+M4 conserva su propia base; la integración con otros módulos es exclusivamente HTTP.
+Este documento describe el emisor, no el arranque de todos los módulos. Para el despliegue
+completo consulta [integración general](integracion-general.md).
 
 ## Módulos 3 y 2 → emisión
 
@@ -111,8 +113,24 @@ después de confirmar la transacción.
 
 Se emite **un boleto por `paymentId` / `reservationId`**. Este servicio confía en
 los mensajes autenticados; no consulta bases ajenas ni la pasarela bancaria.
+En el checkout integrado una orden agrupa hasta seis asientos: M3/M2 asignan identificadores
+de pago/reserva por boleto (`<pago>:n`, `<jti>:n`) y conservan la referencia a la orden común.
 
 ## Módulo 5 → Wallet
+
+La Wallet del navegador utiliza **`GET /api/wallet/me/tickets`** con
+`Authorization: Bearer <access_token de M1>`; mediante el gateway la ruta es
+`/m4/api/wallet/me/tickets`. M4 verifica ES256, `kid`, issuer, audiencia y vigencia y toma el
+comprador del `sub`. No acepta un ID de comprador arbitrario en esta ruta. Sin configuración
+`TICKET_M1_JWKS_URL` responde `503 M1_DISABLED`; con token inválido, `401 UNAUTHORIZED`.
+
+La respuesta del titular incluye `skSession`, derivada por M4 como
+`base64url(HMAC-SHA256(qr-session-secret, "m5-qr-session-v1|" + ticketId))`. Solo debe entregarse
+al titular autenticado y al padrón privado M6; nunca incluirla en el QR ni en recursos públicos.
+La Wallet cifra ese campo al persistir. Detalle del cliente en
+[API de M5](../modulos/m5-wallet/docs/api.md).
+
+La ruta heredada de servicio es:
 
 `GET /api/wallet/{buyerId}/tickets` con `Authorization: Bearer <ticket.wallet-token>`
 (`.secrets/wallet-token`, distinto del token administrativo; ninguno abre las rutas
@@ -137,10 +155,24 @@ del otro). Devuelve hasta 200 boletos ordenados por fecha del evento:
 
 - `date`: fecha de inicio en `America/Mexico_City` (`ticket.wallet-time-zone`), `dd/MM/yyyy`.
 - `titular`: `buyerId` del Módulo 3; el nombre se resuelve con el Módulo 1.
-- `status`: `ACTIVO` mientras no termine el evento; `VENCIDO` después.
+- `status`: `USADO` si hay un ingreso reportado por M6; sin ingreso, `ACTIVO` mientras no
+  termine el evento o `VENCIDO` después.
 - `signatureECDSA`: el JWS compacto completo (`header.payload.firma`). La Wallet
   verifica `SHA256withECDSA` en formato P1363 sobre `header.payload` con `publicKeyJwk`.
-- `skSession` no se entrega: la clave de sesión del QR dinámico es del Módulo 5.
+- La ruta heredada de servicio omite `skSession`; la ruta `/me/tickets` sí la entrega.
+
+## Módulo 6 → padrón privado
+
+`GET /api/validator/tickets?limit=500&offset=0` exige
+`Authorization: Bearer <ticket.validator-token>`, distinto de los tokens administrativo y Wallet.
+`limit` admite 1–500 y `offset` debe ser no negativo. Devuelve
+`{items,total,limit,offset,publicKeyJwk}`. Cada item incluye identificadores de boleto, evento,
+asiento y comprador, nombre/recinto, fechas, JWS `token`, `skSession`, `status` `ISSUED`/`USED`
+y `usedAt`/`usedGate`. No es una API pública del navegador.
+
+M6 conserva el JWS original, comprueba PKI y sincroniza este padrón cada 10 s por defecto.
+La clave privada del emisor nunca se entrega. El QR se valida contra la clave por boleto y el
+evento de la puerta; el padrón por sí solo no autoriza entradas.
 
 ## Módulos 5 y 6 → llave pública y verificación
 
@@ -218,6 +250,8 @@ La llave primaria serializa reportes simultáneos: exactamente uno registra el i
 En M6 (`src/m4Usage.js`) el aviso va en segundo plano con reintentos y no retrasa la respuesta
 en la puerta. Cada sincronización del padrón reenvía los ingresos locales que M4 aún no marca
 `USED` y marca `USED` localmente los boletos que M4 ya reporta usados (anti-passback entre instancias).
+La convergencia es periódica: no ofrece exclusión instantánea entre dos bases M6 independientes.
+Los rechazos `WRONG_EVENT` y `EVENT_UNAVAILABLE` no generan un registro en esta ruta.
 
 ## Administración y demo
 

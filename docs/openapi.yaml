@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Ticket Engine — Módulo 4
-  version: 2.0.0
+  version: 2.1.0
   description: >-
     Emisión inmutable de un boleto al unir el pago confirmado del Módulo 3 con el
     detalle de reserva del Módulo 2 (por reservationId). ES256/P-256, idempotencia
@@ -11,6 +11,8 @@ info:
 servers:
   - url: http://localhost:8084
     description: Backend Docker local
+  - url: http://localhost:8088/m4
+    description: Gateway del sistema integrado
 tags:
   - name: Emisión
   - name: Administración
@@ -92,8 +94,9 @@ paths:
       description: >-
         Exige el Bearer de la Wallet (distinto del administrativo). signatureECDSA
         es el JWS ES256 completo; se verifica con publicKeyJwk. date es la fecha de
-        inicio en America/Mexico_City (dd/MM/yyyy). status es ACTIVO o VENCIDO.
-        No incluye skSession: la clave de sesión del QR dinámico la genera el Módulo 5.
+        inicio en America/Mexico_City (dd/MM/yyyy). status es ACTIVO, VENCIDO o USADO.
+        Esta ruta de servicio no incluye skSession. La clave QR la deriva M4 y solo se
+        entrega en la ruta del titular autenticado con M1 y en el padrón privado M6.
       security:
         - walletBearer: []
       parameters:
@@ -108,6 +111,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WalletResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/wallet/me/tickets:
+    get:
+      tags: [Wallet]
+      operationId: myWalletTickets
+      summary: Boletos del titular autenticado en M1, con clave QR
+      description: >-
+        Verifica el JWT ES256 contra el JWKS M1 configurado, issuer, audiencia y vigencia.
+        El comprador se obtiene del sub; no se recibe un buyerId del navegador.
+        Incluye skSession derivada por M4, exclusiva del titular y del validador.
+        El token administrativo o el de servicio Wallet no sustituyen el JWT M1.
+      security:
+        - m1Bearer: []
+      responses:
+        '200':
+          description: Hasta 200 boletos del titular; cada boleto incluye skSession
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: M1_DISABLED — integración JWKS M1 no configurada
+        default:
+          $ref: '#/components/responses/Error'
+  /api/validator/tickets:
+    get:
+      tags: [Validador]
+      operationId: validatorTickets
+      summary: Padrón privado de boletos para M6
+      description: >-
+        Incluye el JWS original y skSession para verificar el QR dinámico.
+        status USED y usedAt/usedGate reflejan el primer ingreso reportado a M4.
+        No publicar este padrón ni su token en clientes de comprador.
+      security:
+        - validatorBearer: []
+      parameters:
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - in: query
+          name: offset
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Página del padrón y llave pública de M4
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidatorFeed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         default:
@@ -345,6 +404,52 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PublicJwk'
+  /pki/chain:
+    get:
+      tags: [Verificación]
+      operationId: getPkiChain
+      summary: Estado, certificado y cadena de la llave M4 certificada por M1
+      security: []
+      responses:
+        '200':
+          description: ENROLLED, cadena, huellas y revocación conocida
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          description: NOT_ENROLLED — certificado ausente
+        '503':
+          description: REJECTED — certificado no aceptado
+  /pki/chain.pem:
+    get:
+      tags: [Verificación]
+      operationId: getPkiChainPem
+      summary: Certificado M4, intermedia y raíz en PEM
+      security: []
+      responses:
+        '200':
+          description: Cadena aceptada
+          content:
+            application/pem-certificate-chain:
+              schema: {type: string}
+        '404':
+          description: M4 sin certificado aceptado
+  /pki/crl:
+    get:
+      tags: [Verificación]
+      operationId: getPkiCrl
+      summary: CRL de M1 reenviada para consumidores del gateway
+      security: []
+      responses:
+        '200':
+          description: CRL PEM de M1
+          content:
+            application/pkix-crl:
+              schema: {type: string}
+        '404':
+          description: Reenvío de CRL no configurado
+        '503':
+          description: CRL no disponible
   /verify:
     post:
       tags: [Verificación]
@@ -417,6 +522,11 @@ paths:
               schema: {type: string}
 components:
   securitySchemes:
+    m1Bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT ES256
+      description: Access token del titular emitido por M1, no un token de servicio M4.
     adminBearer:
       type: http
       scheme: bearer
@@ -657,6 +767,9 @@ components:
               titular: {type: string, example: usr_102938, description: buyerId del Módulo 3.}
               status: {type: string, enum: [ACTIVO, VENCIDO, USADO], description: USADO cuando el Módulo 6 reportó el ingreso; tiene prioridad sobre VENCIDO.}
               signatureECDSA: {type: string, description: JWS compacto ES256 completo.}
+              skSession:
+                type: string
+                description: 32 bytes en base64url. Solo en /api/wallet/me/tickets; omitida en la ruta de servicio.
         publicKeyJwk:
           type: object
           required: [kty, crv, x, y]
@@ -665,6 +778,43 @@ components:
             crv: {type: string, enum: [P-256]}
             x: {type: string}
             y: {type: string}
+    ValidatorFeed:
+      type: object
+      required: [items, total, limit, offset, publicKeyJwk]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidatorTicket'
+        total: {type: integer, format: int64}
+        limit: {type: integer, minimum: 1, maximum: 500}
+        offset: {type: integer, minimum: 0}
+        publicKeyJwk:
+          type: object
+          required: [kty, crv, x, y]
+          properties:
+            kty: {type: string, enum: [EC]}
+            crv: {type: string, enum: [P-256]}
+            x: {type: string}
+            y: {type: string}
+    ValidatorTicket:
+      type: object
+      required: [ticketId, eventId, eventName, venue, seatId, buyerId, eventStartsAt, eventEndsAt, issuedAt, status, token, skSession]
+      properties:
+        ticketId: {type: string, format: uuid}
+        eventId: {type: string}
+        eventName: {type: string}
+        venue: {type: string}
+        seatId: {type: string}
+        buyerId: {type: string}
+        eventStartsAt: {type: string, format: date-time}
+        eventEndsAt: {type: string, format: date-time}
+        issuedAt: {type: string, format: date-time}
+        status: {type: string, enum: [ISSUED, USED]}
+        token: {type: string, description: JWS compacto ES256 original.}
+        skSession: {type: string, description: Clave QR derivada de 32 bytes en base64url.}
+        usedAt: {type: string, format: date-time, nullable: true}
+        usedGate: {type: string, nullable: true}
     Ticket:
       type: object
       required: [ticketId, paymentId, eventId, buyerId, seatId, eventName, venue, eventStartsAt, eventEndsAt, issuedAt, expiresAt, status, token, payloadHash, keyId, payloadJson]

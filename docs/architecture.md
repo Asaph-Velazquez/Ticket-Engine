@@ -1,5 +1,8 @@
 # Arquitectura del Módulo 4
 
+Alcance: emisor M4. Para la arquitectura de M1–M6, bases, portal, Wallet y puertas consulta
+[integración general](integracion-general.md) y el [diagrama relacional](diagrama-relacional.md).
+
 ## Responsabilidades del equipo
 
 | Responsable | Entrega |
@@ -15,14 +18,17 @@
 
 ```mermaid
 sequenceDiagram
+    participant R as Módulo 2 — reservas
     participant P as Módulo 3 — pagos
     participant H as API Java
     participant E as TicketEmissionService Kotlin
     participant C as Criptografía Java
     participant D as PostgreSQL privado
-    P->>H: Pago PAID + timestamp + HMAC del cuerpo exacto
+    R->>H: Detalle de reserva + timestamp + HMAC de reservas
+    H->>D: Persistir reserva pendiente si falta el pago
+    P->>H: Pago PAID + timestamp + HMAC de pagos
     H->>H: Autenticar, limitar y validar JSON
-    H->>E: Solicitud de emisión
+    H->>E: Unir ambos mensajes por reservationId
     E->>D: Buscar paymentId y comparar fingerprint
     alt Pago ya emitido con los mismos datos
         D-->>E: Boleto y JWS originales
@@ -37,7 +43,8 @@ sequenceDiagram
     H-->>P: 201 nuevo / 200 reintento idéntico / 409 conflicto
 ```
 
-Cada módulo tiene su propia base de datos. Ningún otro módulo recibe acceso al
+M4 tiene su propia base de datos. M1/M2 comparten otra base con esquemas separados.
+Ningún otro módulo recibe acceso al
 PostgreSQL del emisor. Módulos 5 y 6 descargan la llave pública por REST y verifican
 los tokens con ES256; la verificación criptográfica no requiere consultar la base.
 
@@ -48,10 +55,9 @@ criptografía Java no conoce HTTP, pagos ni transacciones.
 ## Identidad del boleto y concurrencia
 
 `paymentId` identifica una operación de emisión de un boleto. `ticketId` aparece
-como `jti` dentro del JWT. El contrato actual representa un asiento por pago;
-un sistema de pagos con múltiples asientos debe acordar identificadores de
-operación por boleto antes de integrar, sin reutilizar un mismo `paymentId` con
-datos diferentes.
+como `jti` dentro del JWT. M4 emite un asiento por operación. El checkout integrado compra
+hasta seis asientos por orden y asigna identificadores de pago/reserva por asiento
+(`<pago>:n`, `<jti>:n`), sin reutilizar un mismo `paymentId` con datos diferentes.
 
 La restricción única de PostgreSQL y la inserción atómica resuelven los reintentos
 concurrentes entre instancias del servicio. El fingerprint incluye los datos
@@ -90,6 +96,11 @@ del JWS no sustituye el mecanismo dinámico anticopia del módulo 5.
 - El emisor confía en el Módulo 3 únicamente después de autenticar el webhook.
   El contrato local utiliza HMAC-SHA256 del cuerpo exacto con una ventana temporal.
   El secreto se distribuye a ese módulo por un canal de configuración seguro.
+- También autentica por separado el detalle M2 con su secreto HMAC de reservas. Solo emite
+  cuando recibe ambos mensajes compatibles; el primero queda pendiente con HTTP 202.
+- M4 verifica el JWT M1 para entregar boletos del titular y deriva la clave del QR con un secreto
+  exclusivo. El padrón y los ingresos de M6 usan otro token de servicio. La PKI M1 certifica la
+  llave de emisión existente; Wallet y M6 validan su cadena/CRL.
 - Los usuarios finales se autentican en el Módulo 1; el emisor no almacena
   contraseñas de clientes ni implementa pagos. Los contratos de identidad de los
   demás módulos deben mapear sus identificadores al contrato documentado.
