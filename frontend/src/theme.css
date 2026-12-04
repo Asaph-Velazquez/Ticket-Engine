@@ -1,0 +1,42 @@
+:root{color-scheme:light dark}
+body{background:#f4f7f5}
+.button{transition:transform .15s}
+@media(prefers-reduced-motion:reduce){.button,.field input,.field select,.field textarea{transition:none}}
+@media(prefers-color-scheme:light){
+  .brand small,.nav-label,.sidebar-note small,.breadcrumb,.api-status,.page-heading>div>p:last-child,.eyebrow,.metrics span,.metrics em,.metrics small,.section-heading>svg,.step-mark,.muted,.field small,.field input::placeholder,.field textarea::placeholder,.fine-print,.integration-details summary,.preview-empty>p:not(.eyebrow),.preview-empty>span,.pass-header p,.label-small,.qr-wrap small,.pass-footer code,.pass-footer>span small,.code-heading h3,.workspace-footer,.workspace-footer b,.list-info small,.list-info code,.pagination>span,.list-empty{color:#53695c}
+}
+@media screen and (prefers-color-scheme:dark){
+  :root{color:#edf0e6;background:#101310;--m4-bg:#101310;--m4-paper:#191e16;--m4-soft:#252e1d;--m4-ink:#edf0e6;--m4-muted:#a5af9c;--m4-line:#3a4531;--m4-accent:#dbff73;color-scheme:dark}
+  body{background:var(--m4-bg);color:var(--m4-ink)}
+  .sidebar,.panel,.metrics>div,.ticket-pass{background:var(--m4-paper);color:var(--m4-ink);border-color:var(--m4-line)}
+  .topbar,.preview-empty{background:#151a12;border-color:var(--m4-line)}
+  .brand-symbol{background:var(--m4-accent);color:#172011}
+  .brand small,.nav-label,.sidebar-note,.sidebar-note small,.sidebar-bottom>a,.breadcrumb,.api-status,.page-heading>div>p:last-child,.eyebrow,.metrics span,.metrics em,.metrics small,.section-heading>svg,.step-mark,.muted,.field>span,.field small,.fine-print,.integration-details summary,.preview-empty>p:not(.eyebrow),.preview-empty>span,.pass-header p,.label-small,.qr-wrap small,.pass-footer code,.pass-footer>span small,.code-heading h3,.workspace-footer,.workspace-footer b,.list-info small,.list-info code,.pagination>span,.list-empty{color:var(--m4-muted)}
+  .sidebar-line,.empty-rule{background:var(--m4-line)}
+  .nav-item{color:var(--m4-muted)}
+  .nav-item.active,.nav-item:hover{background:var(--m4-soft);color:var(--m4-accent)}
+  .nav-dot,.api-status.online i{background:var(--m4-accent)}
+  .api-status.online{color:#bbdf99}
+  .mode-badge{background:var(--m4-soft);color:var(--m4-muted);border-color:var(--m4-line)}
+  .mode-badge.sandbox{background:#352a19;color:#ffe1af;border-color:#8b7043}
+  .field input,.field select,.field textarea{background:#11170e;color:var(--m4-ink);border-color:#63754e}
+  .field input:focus,.field select:focus,.field textarea:focus{background:#151d10;border-color:var(--m4-accent)}
+  .field input::placeholder,.field textarea::placeholder{color:#a1ad97}
+  .button.primary{background:var(--m4-accent);color:#172011}
+  .button.primary:hover:not(:disabled){background:#e8ffad}
+  .button.secondary{background:transparent;color:var(--m4-ink);border-color:#63754e}
+  .button.secondary:hover:not(:disabled){background:var(--m4-soft)}
+  .text-button,.text-button:hover:not(:disabled),.disclosure,.pass-footer>span{color:var(--m4-accent)}
+  .empty-icon,.pass-header{background:var(--m4-soft);color:var(--m4-accent)}
+  .pass-status{background:#293b18;color:#d2f5a2;border-color:#7c9558}
+  .pass-main:before,.pass-main:after{background:var(--m4-bg);border-color:var(--m4-line)}
+  .pass-main,.pass-footer,.ticket-list li,.workspace-footer,.ticket-list{border-color:var(--m4-line)}
+  .code-block pre{background:#151c10;color:#c7d3bc;border-color:var(--m4-line)}
+  .notice.success,.verification-result.success{background:#24371b;color:#d2f5a2;border-color:#657e47}
+  .notice.error,.verification-result.danger{background:#3a2522;color:#ffb4a7;border-color:#aa7367}
+  .ticket-list li>button{color:var(--m4-ink)}
+  .ticket-list li>button:hover,.ticket-list li>button[aria-pressed=true]{background:var(--m4-soft)}
+  button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,pre:focus-visible{outline-color:var(--m4-accent)}
+}
+/* El QR se imprime y se lee igual en los dos temas. */
+.qr-wrap :is(svg,canvas){background:#fff;filter:none}
