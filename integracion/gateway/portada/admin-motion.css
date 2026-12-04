@@ -1,0 +1,29 @@
+/* Motion belongs to the shared administration shell, including embedded M1. */
+.admin-icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;transform-origin:center}
+.button .admin-icon{width:17px;height:17px}
+.sidebar-link{position:relative;border-left:2px solid transparent}
+.admin-workspace .sidebar-link,.admin-workspace .button,.overview-item,#m1-panel .tabs button{transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease,box-shadow 180ms ease}
+.admin-workspace input,.admin-workspace textarea,.admin-workspace select{transition:border-color 180ms ease,box-shadow 180ms ease}
+.admin-workspace input:focus,.admin-workspace textarea:focus,.admin-workspace select:focus{border-color:#a4c36b;box-shadow:0 0 0 3px #dbff7310}
+.overview-item{transition:background-color 180ms ease,border-color 180ms ease,transform 180ms ease}
+.overview-item:is(:hover,:focus-visible){transform:translateY(-2px)}
+.admin-workspace .button:active:not(:disabled),#m1-panel .tabs button:active{transform:translateY(1px)}
+.sidebar-link:is(:hover,:focus-visible,.current) .icon-events{animation:admin-ticket 420ms ease both}
+.sidebar-link:is(:hover,:focus-visible,.current) .icon-users .icon-detail{animation:admin-companion 450ms ease both}
+.sidebar-link:is(:hover,:focus-visible,.current) .icon-scan .icon-detail{animation:admin-scan 600ms ease both}
+.sidebar-link:is(:hover,:focus-visible,.current) :is(.icon-certs,.icon-audit) .icon-detail{animation:admin-draw 500ms ease both}
+.sidebar-link:is(:hover,:focus-visible) .icon-external{animation:admin-arrow 420ms ease both}
+.button:is(:hover,:focus-visible) .icon-plus{animation:admin-plus 380ms ease both}
+#refresh-events:disabled .icon-refresh{animation:admin-refresh 800ms linear infinite}
+#m1-panel .tabs button:is(:hover,:focus-visible) .icon{animation:admin-ticket 420ms ease both}
+@keyframes admin-ticket{0%{transform:rotate(0)}35%{transform:rotate(-10deg)}70%{transform:rotate(5deg)}100%{transform:rotate(0)}}
+@keyframes admin-companion{0%{opacity:.35;transform:translateX(-3px)}100%{opacity:1;transform:translateX(0)}}
+@keyframes admin-scan{0%,100%{transform:translateY(0)}30%{transform:translateY(-4px)}70%{transform:translateY(4px)}}
+@keyframes admin-draw{0%{stroke-dasharray:1;stroke-dashoffset:1;opacity:.35}100%{stroke-dasharray:1;stroke-dashoffset:0;opacity:1}}
+@keyframes admin-arrow{0%,100%{transform:translate(0,0)}50%{transform:translate(2px,-2px)}}
+@keyframes admin-plus{0%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+@keyframes admin-refresh{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+  .admin-workspace *,.admin-workspace *::before,.admin-workspace *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .admin-workspace .overview-item:is(:hover,:focus-visible){transform:none}
+}
