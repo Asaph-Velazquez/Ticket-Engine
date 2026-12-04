@@ -143,6 +143,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return seatEls.get(id)?.dataset.label || id;
     }
 
+    function priceOf(id) {
+        const seat = seatEls.get(id);
+        const raw = seat?.dataset.amountMinor;
+        const amount = raw === undefined || raw === '' ? NaN : Number(raw);
+        return Number.isSafeInteger(amount) && amount >= 0 && seat.dataset.currency === 'MXN' ? amount : null;
+    }
+
+    function renderTotal(amountMinor, currency, count) {
+        const text = amountMinor === null ? 'Por confirmar' : formatCurrency(amountMinor, currency);
+        document.getElementById('total-amount').textContent = text;
+        document.getElementById('selection-total').textContent = text;
+        document.getElementById('selection-count').textContent = count === 0
+            ? 'Sin asientos seleccionados'
+            : `${count} asiento${count === 1 ? '' : 's'} seleccionado${count === 1 ? '' : 's'}`;
+    }
+
     // ---------- Pintado de asientos ----------
     function paintSeat(id) {
         const el = seatEls.get(id);
@@ -169,7 +185,9 @@ document.addEventListener('DOMContentLoaded', () => {
             text = 'Elegido';
         }
         el.dataset.status = status;
-        el.querySelector('.seat-state').textContent = text;
+        const price = priceOf(id);
+        el.dataset.priceLabel = price === null ? 'precio por confirmar' : `${formatCurrency(price, 'MXN')} MXN`;
+        el.querySelector('.seat-state').textContent = `${text} · ${el.dataset.priceLabel}`;
         el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
         // Solo se puede elegir un asiento libre y mientras no haya un bloqueo activo.
         el.disabled = status !== 'FREE' || !!activeReservationId;
@@ -189,10 +207,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const labels = [...selected].map(labelOf);
         document.getElementById('seat-id').textContent = labels.length ? labels.join(', ') : 'Ninguno todavía';
-        btnReserve.disabled = selected.size === 0 || paid;
+        const seats = [...selected].map((id) => ({ seatId: labelOf(id), zona: seatEls.get(id).dataset.zone, amountMinor: priceOf(id) }));
+        const priced = seats.every((seat) => seat.amountMinor !== null);
+        renderTotal(priced ? seats.reduce((total, seat) => total + seat.amountMinor, 0) : null, 'MXN', seats.length);
+        renderBreakdown(priced ? seats : [], 'MXN');
+        btnReserve.disabled = selected.size === 0 || paid || !priced;
         btnReserve.textContent = selected.size === 0
             ? 'Elige al menos un asiento'
-            : `Continuar con ${selected.size} asiento${selected.size > 1 ? 's' : ''}`;
+            : !priced ? 'Precio no disponible. Actualiza el mapa.' : `Continuar con ${selected.size} asiento${selected.size > 1 ? 's' : ''}`;
     }
 
     function setSeatStatus(id, status) {
@@ -365,7 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('lock-status').textContent = lockText;
         document.getElementById('countdown-timer').textContent = '--:--';
         document.getElementById('timer-box').classList.add('hidden');
-        document.getElementById('total-amount').textContent = formatCurrency(0, 'MXN');
+        renderTotal(0, 'MXN', 0);
         renderBreakdown([], 'MXN');
         ['step-ecdh', 'step-hkdf', 'step-stripe'].forEach((s) => setStepState(s, 'pending'));
         simForm.classList.add('hidden');
@@ -447,7 +469,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const n = (summary.seats || []).length || 1;
             document.getElementById('lock-status').textContent =
                 n > 1 ? `Tus ${n} asientos están apartados` : 'Tu asiento está apartado';
-            document.getElementById('total-amount').textContent = formatCurrency(summary.amountMinor, summary.currency);
+            renderTotal(summary.amountMinor, summary.currency, n);
             document.getElementById('timer-box').classList.remove('hidden');
             renderBreakdown(summary.seats, summary.currency);
 

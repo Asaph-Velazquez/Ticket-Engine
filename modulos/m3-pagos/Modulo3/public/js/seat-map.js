@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
     row.append(name, ...seats, name.cloneNode(true)); grid.append(row);
   }
   const statusText = { FREE: 'libre', LOCKED: 'apartado', SOLD: 'vendido' };
-  function labelSeats() { grid.querySelectorAll('.seat').forEach((seat) => seat.setAttribute('aria-label', `Asiento ${seat.dataset.label}, ${seat.getAttribute('aria-pressed') === 'true' ? 'elegido' : statusText[seat.dataset.status] || 'no disponible'}`)); }
+  function labelSeats() { grid.querySelectorAll('.seat').forEach((seat) => seat.setAttribute('aria-label', `Asiento ${seat.dataset.label}, ${seat.getAttribute('aria-pressed') === 'true' ? 'elegido' : statusText[seat.dataset.status] || 'no disponible'}, ${seat.dataset.priceLabel || 'precio por confirmar'}`)); }
   labelSeats(); new MutationObserver(labelSeats).observe(grid, { subtree: true, attributes: true, attributeFilter: ['data-status', 'aria-pressed'] });
   grid.addEventListener('keydown', (event) => {
     const seat = event.target.closest('button.seat'); if (!seat) return;

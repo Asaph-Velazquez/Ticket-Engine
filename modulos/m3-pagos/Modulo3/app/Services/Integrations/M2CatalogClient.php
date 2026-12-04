@@ -38,6 +38,7 @@ class M2CatalogClient
         }
         $detalle = $this->http()->get("/api/eventos/{$evento['id']}")->throw()->json();
         $estado = ['DISPONIBLE' => 'FREE', 'BLOQUEADO' => 'LOCKED', 'VENDIDO' => 'SOLD'];
+        $zonas = collect($detalle['zonas'] ?? [])->keyBy('id');
 
         return collect($detalle['asientos'] ?? [])
             ->sortBy(fn ($a) => sprintf('%-2s%04d', $a['fila'], $a['numero']))
@@ -45,6 +46,9 @@ class M2CatalogClient
                 'seat_id' => $a['id'],
                 'label' => "{$a['fila']}-{$a['numero']}",
                 'status' => $estado[$a['estado']] ?? 'SOLD',
+                'amount_minor' => $zonas->get($a['zona_id'])['precio_centavos'] ?? null,
+                'currency' => 'MXN',
+                'zone' => $zonas->get($a['zona_id'])['nombre'] ?? null,
             ])->values()->all();
     }
 

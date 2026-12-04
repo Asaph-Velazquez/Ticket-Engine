@@ -85,6 +85,9 @@
                                     data-seat-id="{{ $a->seat_id }}"
                                     data-label="{{ $a->label ?? $a->seat_id }}"
                                     data-status="{{ $status }}"
+                                    data-amount-minor="{{ $a->amount_minor ?? '' }}"
+                                    data-currency="{{ $a->currency ?? 'MXN' }}"
+                                    data-zone="{{ $a->zone ?? '' }}"
                                     aria-pressed="{{ $isSelected ? 'true' : 'false' }}"
                                     aria-label="Asiento {{ $a->label ?? $a->seat_id }}, {{ strtolower($label) }}"
                                     {{ $status === 'FREE' ? '' : 'disabled' }}>
@@ -96,7 +99,11 @@
                         @endforelse
                     </div></div>
                     <p class="map-help">Cada fila conserva su lugar. Desliza el mapa para recorrerlo; también puedes usar las flechas del teclado.</p>
-                    <div class="step-actions">
+                    <div class="step-actions seat-selection-actions">
+                        <div class="selection-price" role="status" aria-live="polite" aria-atomic="true">
+                            <span id="selection-count">Sin asientos seleccionados</span>
+                            <strong><span id="selection-total">$0.00</span> <small>MXN</small></strong>
+                        </div>
                         <button type="button" id="btn-reserve" class="btn-primary" disabled>Elige al menos un asiento</button>
                     </div>
                 </section>
@@ -221,6 +228,7 @@
                     <span>Total</span>
                     <strong class="total-amount" id="total-amount">$0.00</strong>
                 </div>
+                <p class="price-note">Precios en MXN. El importe se confirma al apartar tus asientos.</p>
                 <p class="order-status" id="lock-status">Aún no apartas asientos</p>
 
                 <details class="extra security">
