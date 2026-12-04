@@ -1,0 +1,29 @@
+/* The locked shell is the initial HTML state; private data never flashes on load. */
+.m6-workspace[data-auth-state=locked] #protectedPanel,.m6-workspace[data-auth-state=locked] #privateHeader{display:none!important}
+.m6-workspace[data-auth-state=locked] .scanner-intro{max-width:688px;margin-top:55px}
+.m6-workspace[data-auth-state=locked] .operator-stamp{display:none}
+.m6-workspace[data-auth-state=locked] .op-bar{max-width:688px;margin-bottom:50px}
+.m6-workspace[data-auth-state=locked] .op-card{padding:28px;gap:20px}
+.m6-workspace[data-auth-state=locked] .op-field{flex-basis:100%}
+.m6-workspace[data-auth-state=locked] #opLoginBtn{width:100%}
+.m6-icon{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transform-origin:center}
+.m6-workspace .btn,.m6-workspace .tab,.m6-workspace .card-title{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.m6-workspace .card-title{justify-content:flex-start}
+.m6-workspace .btn,.m6-workspace .tab{transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease,box-shadow 180ms ease}
+.m6-workspace input,.m6-workspace select{transition:border-color 180ms ease,box-shadow 180ms ease}
+.m6-workspace input:focus,.m6-workspace select:focus{border-color:var(--tm-blue);box-shadow:0 0 0 3px #dbff7310}
+.m6-workspace .tab:focus-visible{outline-offset:-3px}
+.m6-workspace .tab.active .m6-icon{color:var(--tm-blue)}
+.m6-workspace :is(.btn,.tab):is(:hover,:focus-visible):not(:disabled) .m6-icon{animation:m6-icon-nod 420ms ease both}
+.m6-workspace :is(.btn,.tab):is(:hover,:focus-visible):not(:disabled) .m6-icon-scan .scan-line{animation:m6-icon-scan 600ms ease both}
+.m6-workspace :is(.btn,.tab):is(:hover,:focus-visible):not(:disabled) .m6-icon-arrow{animation:m6-icon-arrow 450ms ease both}
+.m6-workspace .btn:active:not(:disabled){transform:translateY(1px)}
+#opLoginBtn:disabled .m6-icon{opacity:.5}
+.camera-placeholder>.m6-icon{width:48px;height:48px;color:var(--tm-blue)}
+.result-kicker{display:flex;align-items:center;gap:9px}
+.result-kicker .m6-icon{width:19px;height:19px}
+@keyframes m6-icon-nod{0%,100%{transform:rotate(0)}35%{transform:rotate(-9deg)}70%{transform:rotate(4deg)}}
+@keyframes m6-icon-scan{0%,100%{transform:translateY(0)}30%{transform:translateY(-4px)}70%{transform:translateY(4px)}}
+@keyframes m6-icon-arrow{0%,100%{transform:translateX(0)}50%{transform:translateX(3px)}}
+@media(max-width:700px){.m6-workspace[data-auth-state=locked] .scanner-intro{margin-top:32px}.m6-workspace[data-auth-state=locked] .op-card{padding:20px}.m6-workspace .tabs{gap:5px}.m6-workspace .tab{gap:7px;padding:12px}}
+@media(prefers-reduced-motion:reduce){.m6-workspace *,.m6-workspace *::before,.m6-workspace *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

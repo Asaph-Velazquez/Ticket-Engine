@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Control de acceso · Validación en la puerta</title>
+  <title>Control de acceso · Auditorio</title>
+  <meta name="theme-color" content="#101310" />
   <script src="/socket.io/socket.io.js"></script>
   <link rel="stylesheet" href="/css/camera-scanner.css" />
   <style>
@@ -440,18 +441,21 @@
     .tm-pass-top { background: var(--tm-blue); }
     .tm-seat-bar { background: var(--tm-blue-dark); }
   </style>
+  <link rel="stylesheet" href="/css/operator-experience.css" />
+  <link rel="stylesheet" href="/css/panel-motion.css" />
 </head>
-<body>
+<body class="m6-workspace" data-auth-state="locked">
   <header>
     <div class="brand">
-      <span class="brand-logo">Control de acceso</span>
-      <span class="brand-sub">Validación de boletos en la puerta</span>
+      <span class="brand-mark" aria-hidden="true">a↗</span><span class="brand-logo">AUDITORIO<sup>®</sup></span>
+      <span class="brand-sub">PERSONAL DE ACCESO</span>
     </div>
-    <div class="header-pills">
+    <div class="header-pills" id="privateHeader" hidden inert>
       <div class="header-pill" id="lanIpPill" title="Dirección para conectar la app del escáner">App del escáner: …</div>
       <div class="header-pill" id="chainPill">Registro íntegro</div>
     </div>
   </header>
+  <section class="scanner-intro"><div><p class="operator-eyebrow">M6 / CONTROL DE ACCESO</p><h1 id="panelHeading">Acceso del personal.</h1><p id="panelDescription">Identifícate con tu cuenta para abrir el lector y consultar la información de la puerta.</p></div><span class="operator-stamp">SOLO PERSONAL AUTORIZADO <span aria-hidden="true">↗</span></span></section>
 
   <!-- SESIÓN DEL OPERADOR (Integración M1: cuentas staff/admin y escáneres enrolados) -->
   <style>
@@ -471,11 +475,11 @@
     .op-device[open] > summary { flex: 1 1 100%; margin-bottom: 4px; }
     [hidden] { display: none !important; }
   </style>
-  <section class="op-bar" id="opBar" hidden>
+  <section class="op-bar" id="opBar">
     <div class="op-card">
       <div class="op-title">
-        <strong id="opTitle">Sesión del operador</strong>
-        <span><span class="op-chip" id="opProvider">—</span> <span class="op-chip" id="opDeviceChip" hidden></span></span>
+        <strong id="opTitle">Inicia sesión para abrir el panel</strong>
+        <span><span class="op-chip" id="opProvider">Comprobando conexión…</span> <span class="op-chip" id="opDeviceChip" hidden></span></span>
       </div>
 
       <form id="opLoginForm" style="display: contents;" onsubmit="event.preventDefault(); M6Auth.login(false);">
@@ -495,7 +499,7 @@
           <label for="opGate">Puerta</label>
           <input id="opGate" value="PUERTA-NORTE-01" />
         </div>
-        <button class="btn btn-primary" type="submit" id="opLoginBtn">Iniciar sesión</button>
+        <button class="btn btn-primary" type="submit" id="opLoginBtn" disabled>Iniciar sesión</button>
         <button class="btn btn-outline" type="button" id="opForceBtn" hidden onclick="M6Auth.login(true)">Cerrar la otra sesión y entrar aquí</button>
       </form>
 
@@ -505,6 +509,7 @@
       </div>
 
       <div class="op-msg" id="opMsg"></div>
+      <button class="btn btn-outline" type="button" id="opRetry" hidden onclick="M6Auth.retry()">Reintentar conexión</button>
 
       <details class="op-device" id="opDeviceBox" hidden>
         <summary>Usar este navegador como escáner registrado (opcional)</summary>
@@ -519,13 +524,14 @@
     </div>
   </section>
 
-  <!-- RESULTADO DE LA ÚLTIMA LECTURA: siempre visible, en lenguaje simple -->
+  <main id="protectedPanel" hidden inert aria-label="Panel del personal de acceso">
+  <!-- RESULTADO DE LA ÚLTIMA LECTURA -->
   <section class="result-wrap">
     <div class="status-banner IDLE" id="lastScanBanner" role="status" aria-live="polite">
       <div class="result-main">
         <div class="result-kicker">Última lectura</div>
-        <div class="result-title" id="bannerTitle">Listo para leer</div>
-        <div class="result-msg" id="bannerMsg">Escanea el código QR del boleto con la app o usa el lector de esta página.</div>
+        <div class="result-title" id="bannerTitle">Esperando lectura</div>
+        <div class="result-msg" id="bannerMsg">Inicia sesión y activa la cámara para leer el QR que muestra el cliente.</div>
         <div class="result-tech" id="bannerTech" hidden></div>
       </div>
       <div class="result-side">
@@ -549,6 +555,7 @@
         <h2 class="card-title" id="cameraTitle">Escanear boleto de la Wallet</h2>
         <p class="card-hint">Pide al cliente que abra su boleto y apunte el QR hacia la cámara.</p>
         <p class="card-hint" id="doorEvent" role="status">Consultando el evento autorizado para esta puerta…</p>
+        <div class="camera-placeholder" id="cameraPlaceholder"><span aria-hidden="true">⌗</span><strong>El QR del cliente va aquí</strong><p>Pídele que abra el boleto en su Wallet y aumente el brillo de su pantalla.</p></div>
         <div class="camera-viewport" id="cameraViewport" hidden>
           <video id="cameraVideo" autoplay muted playsinline aria-label="Vista de la cámara del lector"></video>
           <div class="camera-target" aria-hidden="true"></div>
@@ -557,6 +564,8 @@
         <div class="camera-controls">
           <label for="cameraSelect">Cámara</label>
           <select id="cameraSelect" disabled><option value="">Cámara automática</option></select>
+          <p id="cameraInfo" class="camera-note" role="status" aria-live="polite">Autoriza la cámara para ver los dispositivos disponibles.</p>
+          <button class="btn btn-outline" id="cameraRefresh" type="button" disabled>Detectar cámaras</button>
           <div class="btn-row">
             <button class="btn btn-primary" id="cameraStart" type="button" disabled>Activar cámara</button>
             <button class="btn btn-outline" id="cameraStop" type="button" hidden>Apagar cámara</button>
@@ -725,6 +734,7 @@
     </div>
   </div>
 
+  </main>
   <script>
     // Sesión del operador del panel (Integración M1). El token de M6 vive en sessionStorage (por pestaña);
     // la llave del escáner enrolado es una CryptoKey P-256 NO extraíble guardada en IndexedDB.
@@ -734,6 +744,7 @@
       const DEVICE_PREFIX = 'm6-device-login-v1';
       let config = null;
       let session = null; // { jwtToken, jti, operator }
+      let expiryTimer;
       const $ = (id) => document.getElementById(id);
       const store = {
         get(s, k) { try { return JSON.parse(s.getItem(k) || 'null'); } catch { return null; } },
@@ -791,6 +802,12 @@
         if (!config) return;
         const viaM1 = config.identityProvider === 'M1';
         show('opBar', true);
+        const authenticated = Boolean(session);
+        document.body.dataset.authState = authenticated ? 'ready' : 'locked';
+        for (const id of ['protectedPanel', 'privateHeader']) { show(id, authenticated); $(id).inert = !authenticated; }
+        $('panelHeading').textContent = authenticated ? 'Todo listo para recibir.' : 'Acceso del personal.';
+        $('panelDescription').textContent = authenticated ? 'Lee el QR de la Wallet y espera la confirmación antes de permitir el paso.' : 'Identifícate con tu cuenta para abrir el lector y consultar la información de la puerta.';
+        $('opLoginBtn').disabled = false;
         $('opProvider').textContent = viaM1 ? 'Solo personal autorizado' : 'Modo de demostración';
         show('opPinField', config.pinRequired);
         $('opPin').required = Boolean(config.pinRequired);
@@ -802,23 +819,31 @@
           const bound = session.deviceBinding ? ' · escáner registrado' : '';
           $('opSessionInfo').textContent = `${o.email || o.operatorId} · ${o.gateId}${bound}`;
         } else {
-          $('opTitle').textContent = config.operatorSessionRequired
-            ? 'Inicia sesión para validar boletos'
-            : 'Sesión del personal (opcional en la demostración)';
+          $('opTitle').textContent = 'Inicia sesión para abrir el panel';
+          $('opSessionInfo').textContent = '';
+          renderLastScanBanner({ status: 'IDLE', title: 'Esperando lectura', message: 'Inicia sesión y activa la cámara para leer el QR que muestra el cliente.' });
         }
+        if (session && $('lastScanBanner').classList.contains('IDLE')) $('bannerMsg').textContent = 'Activa la cámara y encuadra el QR que el cliente muestra en la Wallet.';
         const d = device();
-        show('opDeviceBox', config.deviceEnrollmentAvailable && !session);
-        show('opDeviceChip', Boolean(d));
-        if (d) $('opDeviceChip').textContent = `Escáner device-${d.deviceId.slice(0, 8)}`;
+        show('opDeviceBox', config.deviceEnrollmentAvailable && (authenticated || config.deviceRequired));
+        show('opDeviceChip', authenticated && Boolean(d));
+        $('opDeviceChip').textContent = authenticated && d ? `Escáner device-${d.deviceId.slice(0, 8)}` : '';
         show('opEnrollField', !d);
         show('opEnrollBtn', !d);
-        show('opForgetBtn', Boolean(d));
-        $('opDeviceInfo').textContent = d
+        show('opForgetBtn', authenticated && Boolean(d));
+        $('opDeviceInfo').textContent = !authenticated ? 'Si administración te dio un código de registro, úsalo para autorizar este dispositivo.' : d
           ? `Este navegador está enrolado en M1 como «${d.name}» (certificado ${d.certSerial}). Se usará al iniciar sesión.`
           : config.deviceRequired
             ? 'Este validador exige un escáner enrolado en M1: pide al admin un código de enrolamiento.'
             : 'Opcional: enrola este navegador como escáner de M1 para ligar la sesión a un dispositivo.';
         window.dispatchEvent(new Event('m6:session-changed'));
+        clearTimeout(expiryTimer);
+        if (authenticated) {
+          try {
+            const expiry = JSON.parse(atob(session.jwtToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp;
+            if (Number.isFinite(expiry)) expiryTimer = setTimeout(() => clear('Tu sesión expiró. Vuelve a iniciar sesión.', true), Math.min(Math.max(0, expiry * 1000 - Date.now()), 2147483647));
+          } catch { /* El servidor verifica el JWT; no se confía en datos locales para autorizar. */ }
+        }
       }
 
       async function deviceProof(email) {
@@ -866,12 +891,14 @@
       }
 
       async function logout() {
-        if (session) await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.jwtToken}` } }).catch(() => {});
+        const token = session?.jwtToken;
         clear('Sesión cerrada.');
+        if (token) await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
       }
 
       function clear(text, isErr = false) {
         session = null;
+        $('opPassword').value = ''; $('opPin').value = ''; show('opForceBtn', false);
         store.set(sessionStorage, SS_KEY, null);
         msg(text, isErr);
         render();
@@ -909,17 +936,22 @@
       }
 
       async function init() {
+        show('opRetry', false); $('opLoginBtn').disabled = true;
         try {
           config = await fetch('/api/auth/config').then((r) => r.json());
+          if (!config.ok && !config.identityProvider) throw new Error('Configuración no disponible');
+          const saved = store.get(sessionStorage, SS_KEY);
+          if (saved?.jwtToken) {
+            const me = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${saved.jwtToken}` }, cache: 'no-store' });
+            if (me.ok) session = saved;
+            else { store.set(sessionStorage, SS_KEY, null); msg('Tu sesión anterior ya no es válida.', true); }
+          }
+          render();
         } catch {
-          return;
+          session = null; store.set(sessionStorage, SS_KEY, null);
+          msg('No se pudo comprobar el acceso. Revisa la conexión e intenta de nuevo.', true);
+          $('opProvider').textContent = 'Sin conexión'; show('opRetry', true);
         }
-        session = store.get(sessionStorage, SS_KEY);
-        if (session) {
-          const me = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${session.jwtToken}` } });
-          if (!me.ok) clear('Tu sesión anterior ya no es válida.', true);
-        }
-        render();
       }
 
       /** Cabecera Authorization para /api/access/validate (vacía sin sesión). */
@@ -927,7 +959,7 @@
         return session ? { Authorization: `Bearer ${session.jwtToken}` } : {};
       }
       function canValidate() {
-        return Boolean(config && (!config.operatorSessionRequired || session));
+        return Boolean(config && session);
       }
       function gateId() {
         return session?.operator?.gateId || $('opGate').value.trim() || 'PUERTA-NORTE-01';
@@ -943,7 +975,7 @@
       }
 
       init();
-      return { login, logout, enroll, forgetDevice, headers, handleUnauthorized, onRevoked, scannerId, canValidate, gateId };
+      return { login, logout, enroll, forgetDevice, headers, handleUnauthorized, onRevoked, scannerId, canValidate, gateId, retry: init };
     })();
   </script>
 
@@ -954,33 +986,67 @@
     let lastQrEnvelopeString = null;
     let currentQrStep = null;
 
-    const socket = io();
+    const socket = io({ autoConnect: false, auth: (done) => done({ authorization: M6Auth.headers().Authorization }) });
+    let panelVersion = 0, panelController = null, panelTimer = null;
+
+    async function panelRequest(path, options = {}) {
+      if (!M6Auth.canValidate()) throw new Error('Inicia sesión para abrir el panel.');
+      const version = panelVersion;
+      const response = await fetch(path, { ...options, headers: { ...M6Auth.headers(), ...options.headers }, signal: panelController?.signal, cache: 'no-store' });
+      M6Auth.handleUnauthorized(response);
+      if (!response.ok) throw new Error('No se pudo cargar la información de la puerta.');
+      const data = await response.json();
+      if (version !== panelVersion || !M6Auth.canValidate()) throw new DOMException('Sesión cerrada', 'AbortError');
+      return data;
+    }
 
     socket.on('stats:updated', (dashboard) => {
+      if (!M6Auth.canValidate()) return;
       renderDashboard(dashboard);
-      loadTickets(false);
+      void loadTickets(false).catch(() => {});
     });
 
-    socket.on('audit:new_scan', (scanResult) => {
-      renderLastScanBanner(scanResult);
-    });
+    // El resultado del lector procede únicamente de SU petición de validación. Las lecturas de
+    // otras puertas actualizan el aforo y el registro, pero nunca muestran «Adelante» aquí.
 
     socket.on('auth:session_revoked', (evt) => M6Auth.onRevoked(evt));
+    socket.on('connect_error', (error) => {
+      if (error.data?.code === 'OPERATOR_SESSION_REQUIRED') M6Auth.handleUnauthorized({ status: 401 });
+    });
 
-    async function init() {
-      const healthRes = await fetch('/api/health').then(r => r.json());
-      document.getElementById('lanIpPill').textContent =
-        `App del escáner: ${healthRes.network.recommendedMobileApiUrl}`;
-
-      await loadTickets(true);
-      const dash = await fetch('/api/audit/dashboard').then(r => r.json());
-      renderDashboard(dash);
-
-      setInterval(tickTotpTimer, 1000);
+    function clearPanel() {
+      panelVersion++; panelController?.abort(); panelController = null;
+      clearInterval(panelTimer); panelTimer = null; socket.disconnect?.();
+      tickets = []; selectedTicketId = null; lastQrEnvelopeString = null; currentQrStep = null; currentMode = 'VALID';
+      for (const id of ['ticketSelect', 'ledgerTableBody', 'sectionsGrid']) document.getElementById(id).replaceChildren();
+      document.getElementById('qrImage').removeAttribute('src');
+      for (const id of ['passSec', 'passRow', 'passSeat', 'eventName', 'eventWhen', 'eventSyncInfo', 'eventCapacity', 'eventSold', 'eventIssued', 'eventInside', 'kpiInside', 'kpiValid', 'kpiReplay', 'kpiFake', 'kpiUsed', 'passEventName', 'passEventVenue']) document.getElementById(id).textContent = '—';
+      document.getElementById('lanIpPill').textContent = 'App del escáner';
+      document.getElementById('doorEvent').textContent = 'Inicia sesión para consultar el evento de esta puerta.';
+      document.getElementById('eventSource').textContent = '—';
+      document.getElementById('occupancyPctLabel').textContent = '—';
+      document.getElementById('verifyResult').textContent = ''; document.getElementById('verifyResult').hidden = true;
+      document.querySelectorAll('.tab').forEach((tab) => { const current = tab.dataset.tab === 'lector'; tab.classList.toggle('active', current); tab.setAttribute('aria-selected', String(current)); });
+      document.querySelectorAll('.tab-panel').forEach((panel) => { panel.hidden = panel.dataset.panel !== 'lector'; });
+    }
+    async function openPanel() {
+      clearPanel();
+      if (!M6Auth.canValidate()) return;
+      panelController = new AbortController(); const version = panelVersion;
+      try {
+        socket.connect?.();
+        const [health, dash] = await Promise.all([panelRequest('/api/health'), panelRequest('/api/audit/dashboard'), loadTickets(true)]);
+        if (version !== panelVersion) return;
+        document.getElementById('lanIpPill').textContent = `App del escáner: ${health.network.recommendedMobileApiUrl}`;
+        renderDashboard(dash); panelTimer = setInterval(() => void tickTotpTimer().catch(() => {}), 1000);
+      } catch (error) {
+        if (version !== panelVersion || !M6Auth.canValidate()) return;
+        document.getElementById('doorEvent').textContent = 'No se pudo cargar la información. Revisa la conexión o vuelve a iniciar sesión.';
+      }
     }
 
     async function loadTickets(selectFirst = false) {
-      const data = await fetch('/api/tickets').then(r => r.json());
+      const data = await panelRequest('/api/tickets');
       tickets = data.tickets || [];
       const select = document.getElementById('ticketSelect');
       const prevVal = select.value || selectedTicketId;
@@ -1020,7 +1086,7 @@
 
     async function refreshQr() {
       if (!selectedTicketId) return;
-      const res = await fetch(`/api/simulator/qr/${selectedTicketId}?mode=${currentMode}`).then(r => r.json());
+      const res = await panelRequest(`/api/simulator/qr/${selectedTicketId}?mode=${currentMode}`);
       if (res.error) return;
 
       lastQrEnvelopeString = res.qrRawString;
@@ -1050,6 +1116,7 @@
 
     async function validateQrFromWeb(qrData, { signal } = {}) {
       if (!M6Auth.canValidate()) throw new Error('Inicia sesión como operador para validar boletos.');
+      const version = panelVersion;
       const httpRes = await fetch('/api/access/validate', {
         method: 'POST',
         signal,
@@ -1062,6 +1129,7 @@
       });
       const res = await httpRes.json();
       M6Auth.handleUnauthorized(httpRes);
+      if (version !== panelVersion || !M6Auth.canValidate()) throw new DOMException('Sesión cerrada', 'AbortError');
       if (!httpRes.ok) throw new Error(res.error || res.message || 'No se pudo confirmar el acceso. Vuelve a escanear el boleto.');
       renderLastScanBanner(res);
       return res;
@@ -1081,17 +1149,17 @@
 
     async function resetSelectedTicket() {
       if (!selectedTicketId) return;
-      await fetch(`/api/tickets/${selectedTicketId}/reset`, { method: 'POST' });
+      await panelRequest(`/api/tickets/${selectedTicketId}/reset`, { method: 'POST' });
       await loadTickets(false);
     }
 
     async function resetAllTickets() {
-      await fetch('/api/tickets/reset-all', { method: 'POST' });
+      await panelRequest('/api/tickets/reset-all', { method: 'POST' });
       await loadTickets(false);
     }
 
     async function verifyChainNow() {
-      const res = await fetch('/api/audit/verify-chain').then(r => r.json());
+      const res = await panelRequest('/api/audit/verify-chain');
       const out = document.getElementById('verifyResult');
       out.hidden = false;
       out.className = `verify-result ${res.intact ? 'ok' : 'bad'}`;
@@ -1107,7 +1175,7 @@
       const checks = scan.cryptoChecks || {};
       switch (scan.status) {
         case 'WRONG_EVENT':
-          return { title: 'Este boleto es para otro evento', msg: scan.message || 'No permitas el paso. Este boleto corresponde a un evento diferente.' };
+          return { title: 'Este boleto es para otro evento', msg: (scan.message || 'No permitas el paso. Este boleto corresponde a un evento diferente.').replace(/^Este boleto es para otro evento\.\s*/, '') };
         case 'EVENT_UNAVAILABLE':
           return { title: 'Evento de la puerta no disponible', msg: scan.message || 'Solicita ayuda a administración antes de permitir el acceso.' };
         case 'VALID':
@@ -1137,6 +1205,7 @@
     }
 
     function renderLastScanBanner(scan) {
+      if (scan.status !== 'IDLE' && !M6Auth.canValidate()) return;
       const banner = document.getElementById('lastScanBanner');
       const plain = plainScanResult(scan);
       banner.className = `status-banner ${scan.status || 'IDLE'}`;
@@ -1151,6 +1220,7 @@
     // Pestañas: Lector, Aforo y Registro.
     document.querySelectorAll('.tab').forEach((tab) => {
       tab.addEventListener('click', () => {
+        if (!M6Auth.canValidate()) return;
         document.querySelectorAll('.tab').forEach((b) => {
           const active = b === tab;
           b.classList.toggle('active', active);
@@ -1215,6 +1285,7 @@
     }
 
     function renderDashboard(dash) {
+      if (!M6Auth.canValidate()) return;
       if (!dash || !dash.occupancy) return;
       document.getElementById('occupancyPctLabel').textContent =
         `${dash.occupancy.capacityOccupancyPercent}% del aforo`;
@@ -1264,9 +1335,11 @@
       `).join('');
     }
 
-    init();
+    window.addEventListener('m6:session-changed', () => void openPanel());
+    if (M6Auth.canValidate()) void openPanel();
   </script>
   <script src="/vendor/jsqr.js"></script>
   <script src="/js/camera-scanner.js"></script>
+  <script src="/js/panel-motion.js"></script>
 </body>
 </html>
