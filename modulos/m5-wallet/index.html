@@ -24,18 +24,18 @@ en módulos JavaScript separados.
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tu Wallet · Auditorio</title>
-  <meta name="theme-color" content="#101110">
+  <meta name="theme-color" content="#f7f8f2" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#101310" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="src/img/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="src/img/icon.svg">
   <link rel="stylesheet" href="src/css/styles.css">
-  <link rel="stylesheet" href="src/css/experience.css">
+  <link rel="stylesheet" href="src/css/experience.css"><link rel="stylesheet" href="src/css/theme.css">
   <script src="src/js/vendor/gsap.min.js" defer></script>
   <script src="src/js/experience.js" defer></script>
   <!-- Solo existe en el sistema integrado (lo sirve el gateway): URLs de M1 y M4. -->
   <script src="env.js" onerror="void 0"></script>
   <script src="src/js/vendor/qrcode.min.js"></script>
-</head>
+<meta name="color-scheme" content="light dark"></head>
 <body class="wallet-experience">
 <nav class="wallet-nav" aria-label="Navegación de la Wallet"><a class="wallet-brand" href="/"><span aria-hidden="true">a↗</span> AUDITORIO<sup>®</sup></a><a href="/">Explorar eventos ↗</a></nav>
 <aside class="wallet-intro"><p class="eyebrow">TU PASE A LO QUE SIGUE</p><h1>BUENOS <br>PLANES.<br><em>CERO <br>PAPELES.</em></h1><p>Tus noches favoritas empiezan aquí.<br>Todos tus boletos, siempre contigo.</p><span class="wallet-star" aria-hidden="true">✳</span></aside>

@@ -14,7 +14,7 @@ descarguen la versión nueva y se borre la caché anterior.
 
 // v17: integración de front (v16) y demo-falsificacion (v4); debe ser mayor que ambas.
 // v19: verificador de la cadena PKI del Modulo 1 (pki-cadena.js, pki-m4.js).
-const CACHE_VERSION = 'v23';
+const CACHE_VERSION = 'v24';
 const CACHE_NAME = `wallet-qr-${CACHE_VERSION}`;
 
 // Todos los archivos que necesita la wallet para abrir sin conexión,
@@ -25,6 +25,7 @@ const APP_SHELL = [
   './manifest.json',
   './src/css/styles.css',
   './src/css/experience.css',
+  './src/css/theme.css',
   './src/fonts/space-grotesk-latin-700-normal.woff2',
   './src/fonts/dm-sans-latin-400-normal.woff2',
   './src/js/vendor/gsap.min.js',

@@ -1,0 +1,20 @@
+:root{color-scheme:light dark}
+@media(prefers-color-scheme:light){
+  :root{--bg:#f7f8f2;--cell:#fff;--fill:#edf2e5;--text:#20291c;--text-2:#53614b;--hairline:#cad3bf;--accent:#3e5b13;--accent-hover:#2c460b;--accent-soft:#e6efd9;--ok:#346021;--ok-soft:#e4f1d5;--warn:#805313;--warn-soft:#fff1d8;--bad:#a52f21;--bad-soft:#fff0eb;--brand-fill:#dbff73;color-scheme:light}
+  body.wallet-experience{background:var(--bg);color:var(--text)}
+  .wallet-brand>span,.wallet-experience header{background:var(--brand-fill);color:#172011}
+  .wallet-experience .form-group input{background:#fff;border-color:#8c9b7a;color:var(--text)}
+  .wallet-experience .form-group input::placeholder{color:#64715b}
+  .wallet-experience .form-group input:focus{border-color:var(--accent);box-shadow:0 0 0 2px #3e5b1320}
+  .wallet-experience .btn-primary{background:var(--brand-fill);border-color:#92a958;color:#172011}
+  .wallet-experience .btn-primary:hover{background:#e8ffad;color:#172011}
+  .wallet-experience .ticket-item,.wallet-experience .ticket-pass{background:#fff;border-color:#a6b894}
+  .wallet-experience .ticket-head{background:#e8f0dd}
+  .wallet-experience .ticket-cut{border-color:#9ead8c}
+  .wallet-experience .timer-container{background:#eef3e5}
+  .wallet-experience .progress-bar{background:#dbe4cd}
+  .wallet-experience .ticket-item.used .ticket-head{background:#edf0e7}
+  .wallet-experience .ticket-item.damaged .ticket-head{background:var(--bad-soft)}
+}
+/* El área del QR conserva siempre negro sobre blanco en ambos temas. */
+.wallet-experience .qr-card,.wallet-experience #qrcode{background:#fff;color:#000;filter:none}
