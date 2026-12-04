@@ -1,0 +1,32 @@
+:root{color-scheme:light dark}
+@media(prefers-color-scheme:light){
+  :root{--page:#f7f8f2;--paper:#fff;--ink:#20291c;--muted:#53614b;--line:#cad3bf;--line-soft:#dde4d4;--soft:#eef2e6;--accent:#3e5b13;--accent-strong:#2c460b;--accent-soft:#e6efd9;--ok:#346021;--ok-soft:#e4f1d5;--warn:#805313;--warn-soft:#fff1d8;--bad:#a52f21;--bad-soft:#fff0eb;--brand-fill:#dbff73;color-scheme:light}
+  body{background:var(--page);color:var(--ink)}
+  .brand-mark{background:var(--brand-fill);color:#172011}
+  .btn-primary{background:var(--brand-fill);color:#172011;border-color:#92a958}
+  .btn-primary:hover{background:#e8ffad;color:#172011}
+  .btn-primary:disabled{background:#e1e7d8;border-color:#bbc7ac;color:#59674d}
+  .btn-secondary{background:transparent;color:var(--ink);border-color:#869574}
+  .field{background:#fff;border-color:#8c9b7a;color:var(--ink)}
+  .field::placeholder{color:#64715b}
+  .field:focus{border-color:var(--accent);box-shadow:0 0 0 2px #3e5b1320}
+  .stepper .dot{background:#edf2e5;color:var(--muted)}
+  .stepper li[aria-current] .dot,.stepper li.done .dot{background:var(--brand-fill);color:#172011}
+  .live-indicator{background:#edf2e5;color:var(--muted)}
+  .live-indicator[data-state=live]{background:#e4efda;color:var(--accent)}
+  .summary{background:#fff}
+  .seat-map-scroll{scrollbar-color:#82916e #eef2e6}
+  .seat,.seat--free{background:#edf3e6;color:#27331e;border-color:#718360;border-bottom-color:#63774e}
+  .seat:hover:not(:disabled){background:#dfeccf;border-color:var(--accent)}
+  .seat--selected{background:var(--brand-fill)!important;color:#172011!important;border-color:#4a651c!important;border-bottom-color:#4a651c!important}
+  .seat--selected:before,.seat--selected:after{background:#6e873b}
+  .seat--mine{background:#dcefcf!important;color:#2d5119!important;border-color:#6a914f!important}
+  .seat--locked{background:#fff0d5!important;color:#785016!important;border-color:#aa7e3b!important}
+  .seat--sold{background:#e6e9e0!important;color:#5d6855!important;border-color:#b0bba5!important}
+  .seat--sold:before,.seat--sold:after{background:#a2ad97}
+  .seat-dot.seat--free{background:#edf3e6;border-color:#718360}
+  .seat-dot.seat--selected{background:var(--brand-fill)!important}
+  .seat-dot.seat--sold{background:#b0bba5!important}
+  .seat-state{background:#27331e;color:#fff}
+  .stage{background:radial-gradient(ellipse at top,#71924426,transparent 68%)}
+}

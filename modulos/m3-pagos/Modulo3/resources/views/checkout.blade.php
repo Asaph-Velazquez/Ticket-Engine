@@ -3,10 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="dark">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f7f8f2" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#101110" media="(prefers-color-scheme: dark)">
     <title>Compra tus boletos · {{ $event['name'] }}</title>
     <link rel="stylesheet" href="{{ asset('css/checkout.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/experience.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/experience.css') }}"><link rel="stylesheet" href="{{ asset('css/theme.css') }}">
     @if($gateway === 'stripe')
     <script src="https://js.stripe.com/v3/"></script>
     @endif
