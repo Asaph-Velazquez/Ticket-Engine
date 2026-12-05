@@ -7,5 +7,5 @@ window.WALLET_ENV = {
   // Ancla de confianza: huella SHA-256 de la raíz de la PKI de M1 (la imprime m4-pki-enroll).
   // Con este valor la Wallet solo acepta la llave de M4 si su certificado encadena hasta esa raíz.
   // Si se borra el volumen de M1 (nueva raíz), hay que actualizarla.
-  pkiRootSha256: '1b2f5cc35ae59970378f3f7fcb2614175e96785d92f1e6fd048ba8e24fb5e5c9',
+  pkiRootSha256: '80969cf8b13a330b84bde233bee5f9fec584362e1513dde0ef5f44d315ff2686',
 };
